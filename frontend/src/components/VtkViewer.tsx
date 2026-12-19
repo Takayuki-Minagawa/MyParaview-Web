@@ -265,7 +265,15 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
   }), []);
 
   useEffect(() => {
-    if (!containerRef.current || !renderable || !url || !datasetType) return;
+    if (!containerRef.current || !renderable || !url || !datasetType) {
+      setStatus("");
+      setVectorArrays([]);
+      setVectorGlyphSummary(null);
+      setPlaneDefinition(null);
+      setProbeResult(null);
+      setMeasurementResult(null);
+      return;
+    }
     let disposed = false;
     const isDisposed = () => disposed;
     const abortController = new AbortController();
@@ -275,6 +283,8 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
     setVectorArrays([]);
     setVectorGlyphSummary(null);
     setPlaneDefinition(null);
+    setProbeResult(null);
+    setMeasurementResult(null);
     const contextLease = viewerContextPool.tryAcquire(contextOwner);
     if (!contextLease) {
       setStatus(strings.viewer.webglContextLimit);
@@ -540,41 +550,59 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
     setPlaneDraftInvalid(!applied);
   }, [planeDraft]);
 
+  const mountedRef = useRef(true);
   const copyNoticeTimerRef = useRef<number | null>(null);
-  useEffect(() => () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyNoticeTimerRef.current !== null) {
+        window.clearTimeout(copyNoticeTimerRef.current);
+        copyNoticeTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const showCopyNotice = useCallback((notice: string) => {
+    if (!mountedRef.current) return;
+    setCopyNotice(notice);
     if (copyNoticeTimerRef.current !== null) window.clearTimeout(copyNoticeTimerRef.current);
+    copyNoticeTimerRef.current = window.setTimeout(() => {
+      copyNoticeTimerRef.current = null;
+      if (mountedRef.current) setCopyNotice(null);
+    }, 2000);
   }, []);
 
   const copyText = useCallback((text: string) => {
-    void navigator.clipboard?.writeText(text)
-      .then(() => setCopyNotice(messagesRef.current.viewer.resultCopied))
-      .catch(() => setCopyNotice(messagesRef.current.viewer.copyFailed))
-      .finally(() => {
-        if (copyNoticeTimerRef.current !== null) window.clearTimeout(copyNoticeTimerRef.current);
-        copyNoticeTimerRef.current = window.setTimeout(() => {
-          copyNoticeTimerRef.current = null;
-          setCopyNotice(null);
-        }, 2000);
-      });
-  }, []);
+    const writeText = navigator.clipboard?.writeText;
+    if (typeof writeText !== "function") {
+      showCopyNotice(messagesRef.current.viewer.copyFailed);
+      return;
+    }
+    void writeText.call(navigator.clipboard, text)
+      .then(() => showCopyNotice(messagesRef.current.viewer.resultCopied))
+      .catch(() => showCopyNotice(messagesRef.current.viewer.copyFailed));
+  }, [showCopyNotice]);
 
   const onToggleProjection = useCallback(() => toggleProjection(ctx.current), []);
   const onCameraPreset = useCallback((preset: CameraPreset) => {
     applyCameraPreset(ctx.current, preset);
   }, []);
   const onToggleProbe = useCallback(() => {
-    setProbeEnabled((previous) => {
-      const next = !previous;
-      if (next) {
-        setPlaneSettings((current) => ({ ...current, enabled: false }));
-        setMeasurementSettings((current) => ({ ...current, enabled: false }));
-      }
-      return next;
-    });
+    const next = !probeEnabledRef.current;
+    setProbeEnabled(next);
+    if (next) {
+      setPlaneSettings((current) => (current.enabled ? { ...current, enabled: false } : current));
+      setMeasurementSettings((current) => (
+        current.enabled ? { ...current, enabled: false } : current
+      ));
+    }
   }, []);
   const onSelectPlaneMode = useCallback((mode: "clip" | "slice") => {
     setProbeEnabled(false);
-    setMeasurementSettings((current) => ({ ...current, enabled: false }));
+    setMeasurementSettings((current) => (
+      current.enabled ? { ...current, enabled: false } : current
+    ));
     setPlaneSettings((current) => ({
       ...current,
       enabled: current.mode !== mode || !current.enabled,
@@ -592,7 +620,7 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
   }, []);
   const onSelectMeasurementMode = useCallback((mode: "distance" | "angle") => {
     setProbeEnabled(false);
-    setPlaneSettings((current) => ({ ...current, enabled: false }));
+    setPlaneSettings((current) => (current.enabled ? { ...current, enabled: false } : current));
     setMeasurementSettings((current) => ({
       enabled: current.mode !== mode || !current.enabled,
       mode,
@@ -699,6 +727,7 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
       />
       <ViewerOverlays
         renderable={renderable}
+        planeToolAvailable={planeToolAvailable}
         url={url}
         datasetType={datasetType}
         tableReady={tableReady}

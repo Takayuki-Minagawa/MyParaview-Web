@@ -26,6 +26,15 @@ const readStoredLanguage = (): Language => {
   }
 };
 
+const hasStoredLanguage = (): boolean => {
+  try {
+    const value = safeStorage()?.getItem(LANGUAGE_STORAGE_KEY);
+    return value === "ja" || value === "en";
+  } catch {
+    return false;
+  }
+};
+
 const readStoredTheme = (): ThemeMode => {
   try {
     const value = safeStorage()?.getItem(THEME_STORAGE_KEY);
@@ -45,13 +54,19 @@ const hasStoredTheme = (): boolean => {
   }
 };
 
-/** Persisted UI language and color theme (tracking OS preference until explicitly set). */
+/** Persisted UI language and color theme (tracking defaults/OS preference until explicitly set). */
 export function useAppearancePreferences() {
-  const [language, setLanguage] = useState<Language>(readStoredLanguage);
+  const [language, setLanguageState] = useState<Language>(readStoredLanguage);
+  const [languageExplicit, setLanguageExplicit] = useState(hasStoredLanguage);
   const [theme, setThemeState] = useState<ThemeMode>(readStoredTheme);
   // Only an explicit choice is persisted; otherwise the theme keeps
   // following the system preference on later visits.
   const [themeExplicit, setThemeExplicit] = useState(hasStoredTheme);
+
+  const setLanguage = useCallback((next: Language) => {
+    setLanguageExplicit(true);
+    setLanguageState(next);
+  }, []);
 
   const setTheme = useCallback((next: ThemeMode) => {
     setThemeExplicit(true);
@@ -59,7 +74,8 @@ export function useAppearancePreferences() {
   }, []);
 
   const resetAppearance = useCallback(() => {
-    setLanguage("ja");
+    setLanguageExplicit(false);
+    setLanguageState("ja");
     setThemeExplicit(false);
     setThemeState(systemTheme());
     try {
@@ -74,13 +90,14 @@ export function useAppearancePreferences() {
     document.documentElement.lang = language;
     document.documentElement.dataset.theme = theme;
     try {
-      safeStorage()?.setItem(LANGUAGE_STORAGE_KEY, language);
+      if (languageExplicit) safeStorage()?.setItem(LANGUAGE_STORAGE_KEY, language);
+      else safeStorage()?.removeItem(LANGUAGE_STORAGE_KEY);
       if (themeExplicit) safeStorage()?.setItem(THEME_STORAGE_KEY, theme);
       else safeStorage()?.removeItem(THEME_STORAGE_KEY);
     } catch {
       /* ignore storage failures */
     }
-  }, [language, theme, themeExplicit]);
+  }, [language, languageExplicit, theme, themeExplicit]);
 
   return useMemo(() => ({
     language,
@@ -88,5 +105,5 @@ export function useAppearancePreferences() {
     theme,
     setTheme,
     resetAppearance,
-  }), [language, theme, setTheme, resetAppearance]);
+  }), [language, setLanguage, theme, setTheme, resetAppearance]);
 }

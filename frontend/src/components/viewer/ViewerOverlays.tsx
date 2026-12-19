@@ -7,6 +7,7 @@ import type { MeasurementResult, MeasurementSettings } from "../../lib/viewer/me
 
 export interface ViewerOverlaysProps {
   renderable: boolean;
+  planeToolAvailable: boolean;
   url: string | null;
   datasetType?: string | null;
   tableReady: boolean;
@@ -27,6 +28,7 @@ export interface ViewerOverlaysProps {
 
 export const ViewerOverlays = memo(function ViewerOverlays({
   renderable,
+  planeToolAvailable,
   url,
   datasetType,
   tableReady,
@@ -60,7 +62,7 @@ export const ViewerOverlays = memo(function ViewerOverlays({
 
   return (
     <>
-      {probeEnabled && probeResult && (
+      {planeToolAvailable && probeEnabled && probeResult && (
         <div
           className="probe-tooltip"
           role="status"
@@ -70,6 +72,7 @@ export const ViewerOverlays = memo(function ViewerOverlays({
           }}
         >
           <button
+            type="button"
             className="probe-close"
             aria-label={messages.common.close}
             onClick={onCloseProbe}
@@ -106,7 +109,7 @@ export const ViewerOverlays = memo(function ViewerOverlays({
           </div>
         </div>
       )}
-      {measurementSettings.enabled && (
+      {planeToolAvailable && measurementSettings.enabled && (
         <div className="measurement-readout" role="status">
           {measurementResult
             ? measurementResult.mode === "distance"
@@ -147,7 +150,7 @@ export const ViewerOverlays = memo(function ViewerOverlays({
       )}
       {renderable && status && <div className="viewer-overlay">{status}</div>}
       {renderable && colorBy && colorRange && legendVisible && (
-        <div className="color-legend" aria-label={messages.viewer.colorLegend}>
+        <div className="color-legend" role="region" aria-label={messages.viewer.colorLegend}>
           <strong>{colorBy.association} · {colorBy.name}</strong>
           <div className="color-legend-gradient" style={{ background: colorMapCssGradient(colorMap) }} />
           <div className="color-legend-values">

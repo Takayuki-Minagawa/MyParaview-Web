@@ -21,7 +21,9 @@ export function useErrorBanners() {
     });
   }, []);
 
-  const clearErrors = useCallback(() => setErrors([]), []);
+  const clearErrors = useCallback(() => {
+    setErrors((previous) => (previous.length === 0 ? previous : []));
+  }, []);
 
   const dismissError = useCallback((index: number) => {
     setErrors((previous) => previous.filter((_, position) => position !== index));

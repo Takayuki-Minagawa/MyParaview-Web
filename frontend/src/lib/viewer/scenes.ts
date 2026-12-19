@@ -100,8 +100,9 @@ export async function buildPolyDataScene(
   scene.mapper = mapper as unknown as VtkMapper;
   scene.prop = actor as unknown as VtkProp;
   const response = await fetchOk(url, signal);
-  reader.parseAsArrayBuffer(await response.arrayBuffer());
+  const buffer = await response.arrayBuffer();
   if (isDisposed()) return;
+  reader.parseAsArrayBuffer(buffer);
   scene.output = reader.getOutputData() as unknown as VtkDataSet;
   mapper.setInputConnection(reader.getOutputPort());
 }
@@ -164,7 +165,9 @@ export async function buildUnstructuredScene(
   isDisposed: () => boolean,
 ): Promise<void> {
   const response = await fetchOk(url, signal);
-  const surface = await parseVtuSurface(await response.arrayBuffer());
+  const buffer = await response.arrayBuffer();
+  if (isDisposed()) return;
+  const surface = await parseVtuSurface(buffer);
   if (isDisposed()) return;
   const polyData = surfaceToPolyData(surface);
   scene.dataDiagnostic =
@@ -199,7 +202,9 @@ export async function buildStructuredScene(
   isDisposed: () => boolean,
 ): Promise<void> {
   const response = await fetchOk(url, signal);
-  const surface = await parseStructuredSurface(await response.arrayBuffer());
+  const buffer = await response.arrayBuffer();
+  if (isDisposed()) return;
+  const surface = await parseStructuredSurface(buffer);
   if (surface.sourceType !== expectedType) {
     throw new Error(
       `dataset metadata says ${expectedType}, but the file contains ${surface.sourceType}; `
@@ -232,10 +237,11 @@ export async function buildTableScene(
   isDisposed: () => boolean,
 ): Promise<void> {
   const response = await fetchOk(url, signal);
-  const { output, invalidScalarCells, skippedRows } = tableToPolyData(
-    await response.text(), coordinates,
-  );
+  const text = await response.text();
   if (isDisposed()) return;
+  const { output, invalidScalarCells, skippedRows } = tableToPolyData(
+    text, coordinates,
+  );
   const diagnostic = csvDiagnostics(messages, invalidScalarCells, skippedRows);
   if (diagnostic) scene.dataDiagnostic = diagnostic;
   const useGlyphs = output.getNumberOfPoints() <= 2_000;
@@ -280,8 +286,9 @@ export async function buildImageScene(
   const reader = vtkXMLImageDataReader.newInstance();
   scene.reader = reader;
   const response = await fetchOk(url, signal);
-  reader.parseAsArrayBuffer(await response.arrayBuffer());
+  const buffer = await response.arrayBuffer();
   if (isDisposed()) return;
+  reader.parseAsArrayBuffer(buffer);
   scene.output = reader.getOutputData() as unknown as VtkDataSet;
   if (imageMode === "slice") {
     const mapper = vtkImageMapper.newInstance();

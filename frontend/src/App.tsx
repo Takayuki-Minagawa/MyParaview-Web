@@ -710,10 +710,11 @@ function AppBody({
     display.representation, display.colorBy, display.colorMap, errors,
   ]);
 
+  const resetLayoutAll = layout.resetAll;
   const resetPreferences = useCallback(() => {
-    layout.resetAll();
+    resetLayoutAll();
     onResetAppearance();
-  }, [layout, onResetAppearance]);
+  }, [resetLayoutAll, onResetAppearance]);
 
   const onLogin = useCallback(() => { void login(); }, []);
   const onLogout = useCallback(() => { void logout(); }, []);

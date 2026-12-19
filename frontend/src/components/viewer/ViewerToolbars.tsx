@@ -80,8 +80,13 @@ export const ViewerToolbars = memo(function ViewerToolbars({
   return (
     <div className="viewer-tools">
       {renderable && (
-        <div className="viewer-toolbar" aria-label={messages.viewer.standardViews}>
+        <div
+          className="viewer-toolbar"
+          role="toolbar"
+          aria-label={messages.viewer.standardViews}
+        >
           <button
+            type="button"
             aria-pressed={parallelProjection}
             onClick={onToggleProjection}
             title={messages.viewer.projectionHint}
@@ -89,19 +94,24 @@ export const ViewerToolbars = memo(function ViewerToolbars({
             {messages.viewer.parallelProjection}
           </button>
           {CAMERA_PRESETS.map((preset) => (
-            <button key={preset} onClick={() => onCameraPreset(preset)}>
+            <button type="button" key={preset} onClick={() => onCameraPreset(preset)}>
               {messages.viewer[preset]}
             </button>
           ))}
         </div>
       )}
       {planeToolAvailable && (
-        <div className="viewer-toolbar viewer-plane-toolbar" aria-label={messages.viewer.planeTools}>
-          <button aria-pressed={probeEnabled} onClick={onToggleProbe}>
+        <div
+          className="viewer-toolbar viewer-plane-toolbar"
+          role="toolbar"
+          aria-label={messages.viewer.planeTools}
+        >
+          <button type="button" aria-pressed={probeEnabled} onClick={onToggleProbe}>
             {messages.viewer.probe}
           </button>
           {(["clip", "slice"] as const).map((mode) => (
             <button
+              type="button"
               key={mode}
               aria-pressed={planeSettings.enabled && planeSettings.mode === mode}
               onClick={() => onSelectPlaneMode(mode)}
@@ -111,6 +121,7 @@ export const ViewerToolbars = memo(function ViewerToolbars({
           ))}
           {(["distance", "angle"] as const).map((mode) => (
             <button
+              type="button"
               key={mode}
               aria-pressed={measurementSettings.enabled && measurementSettings.mode === mode}
               onClick={() => onSelectMeasurementMode(mode)}
@@ -118,11 +129,12 @@ export const ViewerToolbars = memo(function ViewerToolbars({
               {mode === "distance" ? messages.viewer.measureDistance : messages.viewer.measureAngle}
             </button>
           ))}
-          <button disabled={!measurementSettings.enabled} onClick={onMeasurementReset}>
+          <button type="button" disabled={!measurementSettings.enabled} onClick={onMeasurementReset}>
             {messages.viewer.measureReset}
           </button>
           {(["X", "Y", "Z"] as const).map((axis) => (
             <button
+              type="button"
               key={axis}
               aria-label={`${messages.viewer.planeNormal} ${axis}`}
               aria-pressed={planeSettings.axis === axis}
@@ -133,13 +145,14 @@ export const ViewerToolbars = memo(function ViewerToolbars({
             </button>
           ))}
           <button
+            type="button"
             aria-pressed={planeSettings.inverted}
             disabled={!planeSettings.enabled}
             onClick={onPlaneFlip}
           >
             {messages.viewer.planeFlip}
           </button>
-          <button disabled={!planeSettings.enabled} onClick={onPlaneReset}>
+          <button type="button" disabled={!planeSettings.enabled} onClick={onPlaneReset}>
             {messages.viewer.planeReset}
           </button>
         </div>
@@ -179,12 +192,14 @@ export const ViewerToolbars = memo(function ViewerToolbars({
           )}
         </form>
       )}
-      {vectorArrays.length > 0 && (
+      {planeToolAvailable && vectorArrays.length > 0 && (
         <div
           className="viewer-toolbar viewer-vector-toolbar"
+          role="toolbar"
           aria-label={messages.viewer.vectorGlyphTools}
         >
           <button
+            type="button"
             aria-pressed={vectorGlyphSettings.enabled}
             onClick={() => onVectorGlyphSettingsChange((current) => ({
               ...current,

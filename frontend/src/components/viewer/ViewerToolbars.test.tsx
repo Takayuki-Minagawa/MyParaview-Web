@@ -27,7 +27,7 @@ function renderToolbars(overrides: Partial<ViewerToolbarsProps> = {}) {
     measurementSettings: { enabled: false, mode: "distance" },
     onSelectMeasurementMode: vi.fn(),
     onMeasurementReset: vi.fn(),
-    vectorArrays: ["velocity"],
+    vectorArrays: ["velocity", "force"],
     vectorGlyphSettings: { enabled: false, arrayName: "velocity", scale: 1 },
     onVectorGlyphSettingsChange: vi.fn(),
     vectorGlyphSummary: null,
@@ -42,9 +42,13 @@ function renderToolbars(overrides: Partial<ViewerToolbarsProps> = {}) {
 }
 
 describe("ViewerToolbars", () => {
-  it("invokes camera, plane, probe, and vector toolbar callbacks", () => {
+  it("invokes camera, plane, measurement, probe, and vector toolbar callbacks", () => {
     const props = renderToolbars({
       planeSettings: { enabled: true, mode: "clip", axis: "X", inverted: false },
+      planeDraftInvalid: true,
+      measurementSettings: { enabled: true, mode: "distance" },
+      vectorGlyphSettings: { enabled: true, arrayName: "velocity", scale: 1.5 },
+      vectorGlyphSummary: { glyphCount: 100, sourcePointCount: 250 },
     });
 
     fireEvent.click(screen.getByRole("button", { name: en.viewer.parallelProjection }));
@@ -56,7 +60,40 @@ describe("ViewerToolbars", () => {
     fireEvent.click(screen.getByRole("button", { name: en.viewer.probe }));
     expect(props.onToggleProbe).toHaveBeenCalledTimes(1);
 
+    fireEvent.click(screen.getByRole("button", { name: en.viewer.clientSlice }));
+    expect(props.onSelectPlaneMode).toHaveBeenCalledWith("slice");
+
+    fireEvent.click(screen.getByRole("button", { name: `${en.viewer.planeNormal} Y` }));
+    expect(props.onPlaneAxis).toHaveBeenCalledWith("Y");
+
+    fireEvent.click(screen.getByRole("button", { name: en.viewer.planeFlip }));
+    expect(props.onPlaneFlip).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: en.viewer.planeReset }));
+    expect(props.onPlaneReset).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: en.viewer.measureAngle }));
+    expect(props.onSelectMeasurementMode).toHaveBeenCalledWith("angle");
+
+    fireEvent.click(screen.getByRole("button", { name: en.viewer.measureReset }));
+    expect(props.onMeasurementReset).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(screen.getByLabelText(`${en.plane.origin} X`), { target: { value: "2.5" } });
+    expect(props.onPlaneDraftChange).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert").textContent).toBe(en.plane.invalid);
+
     fireEvent.click(screen.getByRole("button", { name: en.common.apply }));
     expect(props.onApplyPlaneDraft).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: en.viewer.vectorGlyphToggle }));
+    fireEvent.change(screen.getByLabelText(en.viewer.vectorArray), { target: { value: "force" } });
+    fireEvent.change(screen.getByLabelText(en.viewer.vectorScale), { target: { value: "2.0" } });
+    expect(props.onVectorGlyphSettingsChange).toHaveBeenCalledTimes(3);
+    expect(screen.getByText(/100 \/ 250/)).toBeTruthy();
+  });
+
+  it("hides toolbars when not renderable or plane tools are unavailable", () => {
+    renderToolbars({ renderable: false, planeToolAvailable: false });
+    expect(screen.queryAllByRole("toolbar")).toHaveLength(0);
   });
 });

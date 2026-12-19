@@ -46,7 +46,7 @@ function renderTopBar(overrides: Partial<TopBarProps> = {}) {
 }
 
 describe("TopBar", () => {
-  it("dispatches theme, language, comparison, and panel actions", () => {
+  it("dispatches theme, language, background, share, comparison, manual, reset, and panel actions", () => {
     const props = renderTopBar({ hasParaviewWorker: true });
 
     fireEvent.click(screen.getByRole("button", { name: en.common.light }));
@@ -55,11 +55,51 @@ describe("TopBar", () => {
     fireEvent.click(screen.getByRole("button", { name: en.common.japanese }));
     expect(props.onLanguage).toHaveBeenCalledWith("ja");
 
+    fireEvent.change(screen.getByLabelText(en.properties.background), { target: { value: "black" } });
+    expect(props.onBackgroundChoice).toHaveBeenCalledWith("black");
+
+    fireEvent.click(screen.getByRole("button", { name: en.common.copyLink }));
+    expect(props.onCopyShareLink).toHaveBeenCalledTimes(1);
+
     fireEvent.click(screen.getByRole("button", { name: en.viewer.comparisonToggle }));
     expect(props.onToggleComparison).toHaveBeenCalledTimes(1);
 
+    fireEvent.click(screen.getByRole("button", { name: en.common.manual }));
+    expect(props.onOpenManual).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: en.layout.resetPreferences }));
+    expect(props.onResetPreferences).toHaveBeenCalledTimes(1);
+
     fireEvent.click(screen.getByRole("button", { name: en.layout.maximizeViewer }));
     expect(props.onMaximizeViewer).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: en.layout.resetLayout }));
+    expect(props.onResetLayout).toHaveBeenCalledTimes(1);
+  });
+
+  it("reflects auth states, copied/disabled share link, and collapsed panel states", () => {
+    const checking = renderTopBar({ authState: { ready: false, configured: true, authenticated: false } });
+    expect(screen.getByText(en.auth.checking)).toBeTruthy();
+    expect(checking.onLogin).not.toHaveBeenCalled();
+
+    const unauth = renderTopBar({
+      authState: { ready: true, configured: true, authenticated: false },
+      canCopyShareLink: false,
+      leftCollapsed: true,
+      rightCollapsed: true,
+    });
+    fireEvent.click(screen.getByRole("button", { name: en.auth.login }));
+    expect(unauth.onLogin).toHaveBeenCalledTimes(1);
+    const maximizeButtons = screen.getAllByRole("button", { name: en.layout.maximizeViewer });
+    expect((maximizeButtons[maximizeButtons.length - 1] as HTMLButtonElement).disabled).toBe(true);
+
+    const authed = renderTopBar({
+      authState: { ready: true, configured: true, authenticated: true },
+      shareCopied: true,
+    });
+    expect(screen.getByRole("button", { name: en.common.copied })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: en.auth.logout }));
+    expect(authed.onLogout).toHaveBeenCalledTimes(1);
   });
 
   it("renders error banners and dismisses the clicked entry", () => {
@@ -67,7 +107,7 @@ describe("TopBar", () => {
     renderTopBar({ errors: ["Upload failed", "Network error"], onDismissError });
 
     expect(screen.getAllByRole("alert")).toHaveLength(2);
-    const dismissButtons = screen.getAllByRole("button", { name: "Dismiss" });
+    const dismissButtons = screen.getAllByRole("button", { name: en.common.dismiss });
     fireEvent.click(dismissButtons[1]);
     expect(onDismissError).toHaveBeenCalledWith(1);
   });

@@ -86,25 +86,25 @@ export const TopBar = memo(function TopBar({
         {!authState.ready ? (
           <span className="muted">{t.auth.checking}</span>
         ) : authState.configured && !authState.authenticated ? (
-          <button onClick={onLogin}>{t.auth.login}</button>
+          <button type="button" onClick={onLogin}>{t.auth.login}</button>
         ) : authState.configured ? (
-          <button onClick={onLogout}>{t.auth.logout}</button>
+          <button type="button" onClick={onLogout}>{t.auth.logout}</button>
         ) : null}
       </div>
       <div className="mode-controls" role="group" aria-label={t.common.displaySettings}>
         <div className="segmented" role="group" aria-label={t.layout.themeGroup}>
-          <button aria-pressed={theme === "light"} onClick={() => onTheme("light")}>
+          <button type="button" aria-pressed={theme === "light"} onClick={() => onTheme("light")}>
             {t.common.light}
           </button>
-          <button aria-pressed={theme === "dark"} onClick={() => onTheme("dark")}>
+          <button type="button" aria-pressed={theme === "dark"} onClick={() => onTheme("dark")}>
             {t.common.dark}
           </button>
         </div>
         <div className="segmented" role="group" aria-label={t.layout.languageGroup}>
-          <button aria-pressed={language === "ja"} onClick={() => onLanguage("ja")}>
+          <button type="button" aria-pressed={language === "ja"} onClick={() => onLanguage("ja")}>
             {t.common.japanese}
           </button>
-          <button aria-pressed={language === "en"} onClick={() => onLanguage("en")}>
+          <button type="button" aria-pressed={language === "en"} onClick={() => onLanguage("en")}>
             {t.common.english}
           </button>
         </div>
@@ -122,6 +122,7 @@ export const TopBar = memo(function TopBar({
           ))}
         </select>
         <button
+          type="button"
           onClick={onCopyShareLink}
           disabled={!canCopyShareLink}
           title={canCopyShareLink ? undefined : t.connection.projectRequired}
@@ -129,19 +130,21 @@ export const TopBar = memo(function TopBar({
           {shareCopied ? t.common.copied : t.common.copyLink}
         </button>
         <button
+          type="button"
           aria-pressed={comparisonEnabled}
           disabled={!canToggleComparison}
           onClick={onToggleComparison}
         >
           {t.viewer.comparisonToggle}
         </button>
-        <button onClick={onOpenManual}>{t.common.manual}</button>
-        <button onClick={onResetPreferences} title={t.layout.resetPreferencesHint}>
+        <button type="button" onClick={onOpenManual}>{t.common.manual}</button>
+        <button type="button" onClick={onResetPreferences} title={t.layout.resetPreferencesHint}>
           {t.layout.resetPreferences}
         </button>
       </div>
       <div className="panel-toggles" role="group" aria-label={t.layout.panelsGroup}>
         <button
+          type="button"
           aria-expanded={!leftCollapsed}
           aria-controls="dataset-panel"
           aria-label={leftToggleLabel}
@@ -151,6 +154,7 @@ export const TopBar = memo(function TopBar({
           {t.datasetPanel.datasets}
         </button>
         <button
+          type="button"
           aria-expanded={!rightCollapsed}
           aria-controls="properties-panel"
           aria-label={rightToggleLabel}
@@ -159,15 +163,16 @@ export const TopBar = memo(function TopBar({
         >
           {t.properties.title}
         </button>
-        <button onClick={onMaximizeViewer} disabled={leftCollapsed && rightCollapsed}>
+        <button type="button" onClick={onMaximizeViewer} disabled={leftCollapsed && rightCollapsed}>
           {t.layout.maximizeViewer}
         </button>
-        <button onClick={onResetLayout}>{t.layout.resetLayout}</button>
+        <button type="button" onClick={onResetLayout}>{t.layout.resetLayout}</button>
       </div>
       {errors.map((message, index) => (
-        <span key={`${index}-${message}`} className="error-banner" role="alert">
+        <span key={message} className="error-banner" role="alert">
           {message}
           <button
+            type="button"
             className="link-button"
             aria-label={t.common.dismiss}
             onClick={() => onDismissError(index)}

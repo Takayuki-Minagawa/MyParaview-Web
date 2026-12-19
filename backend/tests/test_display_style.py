@@ -69,6 +69,7 @@ def test_color_map_controls_round_trip_and_legacy_defaults():
         {"color_map_inverted": "true"},
         {"log_scale": 1},
         {"outline_visible": "true"},
+        {"outline_visible": 1},
     ],
 )
 def test_invalid_color_map_controls_rejected(payload):

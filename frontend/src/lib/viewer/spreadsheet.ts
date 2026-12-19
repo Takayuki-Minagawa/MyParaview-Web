@@ -23,6 +23,7 @@ export interface SpreadsheetColumn {
   kind: "id" | "coord" | "array";
   /** For kind === "coord": 0=X, 1=Y, 2=Z. For kind === "array": -1=Mag, 0..N-1=component. */
   component?: number;
+  arrayIndex?: number;
   arrayName?: string;
   numComponents?: number;
 }
@@ -62,6 +63,25 @@ export interface PageQuery {
   sortDir?: SortDirection;
 }
 
+function nonNegativeInt(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? Math.trunc(value)
+    : 0;
+}
+
+function clampedInt(value: unknown, fallback: number, min: number, max: number): number {
+  const numeric = typeof value === "number" && Number.isFinite(value)
+    ? Math.trunc(value)
+    : fallback;
+  return Math.max(min, Math.min(max, numeric));
+}
+
+function validComponentCount(array: VtkDataArrayLike): number {
+  const raw = array.getNumberOfComponents?.();
+  if (raw === undefined) return 1;
+  return Number.isInteger(raw) && raw >= 1 ? raw : 0;
+}
+
 function buildColumnsForAttributes(
   attributes: VtkAttributes | null | undefined,
   includeCoords: boolean,
@@ -80,19 +100,29 @@ function buildColumnsForAttributes(
     }
   }
 
-  for (const array of attributes?.getArrays?.() ?? []) {
+  const arrays = attributes?.getArrays?.() ?? [];
+  const seenNameCounts = new Map<string, number>();
+
+  for (let arrayIndex = 0; arrayIndex < arrays.length; arrayIndex += 1) {
+    const array = arrays[arrayIndex];
     const name = array.getName?.() ?? "";
-    if (!name) continue;
-    const numComponents = Math.max(1, array.getNumberOfComponents?.() ?? 1);
+    const numComponents = validComponentCount(array);
+    if (!name || numComponents === 0) continue;
+
+    const occurrence = (seenNameCounts.get(name) ?? 0) + 1;
+    seenNameCounts.set(name, occurrence);
+    const displayName = occurrence > 1 ? `${name} (#${occurrence})` : name;
+
     if (numComponents === 1) {
       if (columns.length >= MAX_SPREADSHEET_COLUMNS) {
         truncated = true;
         break;
       }
       columns.push({
-        key: `array:${name}:0`,
-        label: name,
+        key: `array:${arrayIndex}:0`,
+        label: displayName,
         kind: "array",
+        arrayIndex,
         arrayName: name,
         component: 0,
         numComponents: 1,
@@ -106,9 +136,10 @@ function buildColumnsForAttributes(
       }
       const suffix = numComponents <= 3 ? AXIS_NAMES[comp] : `C${comp}`;
       columns.push({
-        key: `array:${name}:${comp}`,
-        label: `${name}[${suffix}]`,
+        key: `array:${arrayIndex}:${comp}`,
+        label: `${displayName}[${suffix}]`,
         kind: "array",
+        arrayIndex,
         arrayName: name,
         component: comp,
         numComponents,
@@ -119,9 +150,10 @@ function buildColumnsForAttributes(
       break;
     }
     columns.push({
-      key: `array:${name}:mag`,
-      label: `${name}[Mag]`,
+      key: `array:${arrayIndex}:mag`,
+      label: `${displayName}[Mag]`,
       kind: "array",
+      arrayIndex,
       arrayName: name,
       component: -1,
       numComponents,
@@ -135,8 +167,8 @@ export function summarizeSpreadsheet(
   datasetType?: string | null,
 ): SpreadsheetSummary | null {
   if (!output) return null;
-  const pointCount = Math.max(0, output.getNumberOfPoints?.() ?? 0);
-  const cellCount = Math.max(0, output.getNumberOfCells?.() ?? 0);
+  const pointCount = nonNegativeInt(output.getNumberOfPoints?.());
+  const cellCount = nonNegativeInt(output.getNumberOfCells?.());
   const hasPointCoords = (output.getPoints?.()?.getData?.()?.length ?? 0) >= 3;
   const pointBuilt = buildColumnsForAttributes(output.getPointData?.(), hasPointCoords);
   const cellBuilt = buildColumnsForAttributes(output.getCellData?.(), false);
@@ -158,10 +190,38 @@ interface ColumnAccessor {
   read: (rowId: number) => number | null;
 }
 
+interface IndexedArrayEntry {
+  data: ArrayLike<number>;
+  numComponents: number;
+}
+
+/** Overflow- and underflow-safe Euclidean norm of a vector slice. */
+function safeVectorMagnitude(
+  data: ArrayLike<number>,
+  base: number,
+  numComponents: number,
+): number | null {
+  let maxAbs = 0;
+  for (let offset = 0; offset < numComponents; offset += 1) {
+    const v = data[base + offset];
+    if (!Number.isFinite(v)) return null;
+    const abs = Math.abs(v);
+    if (abs > maxAbs) maxAbs = abs;
+  }
+  if (maxAbs === 0) return 0;
+  let scaledSumSq = 0;
+  for (let offset = 0; offset < numComponents; offset += 1) {
+    const scaled = data[base + offset] / maxAbs;
+    scaledSumSq += scaled * scaled;
+  }
+  const mag = maxAbs * Math.sqrt(scaledSumSq);
+  return Number.isFinite(mag) ? mag : null;
+}
+
 function buildAccessor(
   column: SpreadsheetColumn,
   pointsData: ArrayLike<number> | null,
-  arraysByName: Map<string, { data: ArrayLike<number>; numComponents: number }>,
+  arraysByIndex: Map<number, IndexedArrayEntry>,
 ): ColumnAccessor {
   if (column.kind === "id") {
     return { read: (rowId) => rowId };
@@ -178,7 +238,7 @@ function buildAccessor(
       },
     };
   }
-  const entry = column.arrayName ? arraysByName.get(column.arrayName) : undefined;
+  const entry = column.arrayIndex !== undefined ? arraysByIndex.get(column.arrayIndex) : undefined;
   if (!entry) return { read: () => null };
   const { data, numComponents } = entry;
   const comp = column.component ?? 0;
@@ -187,13 +247,7 @@ function buildAccessor(
       read: (rowId) => {
         const base = rowId * numComponents;
         if (base + numComponents > data.length) return null;
-        let sumSq = 0;
-        for (let offset = 0; offset < numComponents; offset += 1) {
-          const v = data[base + offset];
-          if (!Number.isFinite(v)) return null;
-          sumSq += v * v;
-        }
-        return Math.sqrt(sumSq);
+        return safeVectorMagnitude(data, base, numComponents);
       },
     };
   }
@@ -207,16 +261,15 @@ function buildAccessor(
   };
 }
 
-function arrayLookup(attributes: VtkAttributes | null | undefined) {
-  const map = new Map<string, { data: ArrayLike<number>; numComponents: number }>();
-  for (const array of (attributes?.getArrays?.() ?? []) as VtkDataArrayLike[]) {
-    const name = array.getName?.() ?? "";
+function arrayLookup(attributes: VtkAttributes | null | undefined): Map<number, IndexedArrayEntry> {
+  const map = new Map<number, IndexedArrayEntry>();
+  const arrays = (attributes?.getArrays?.() ?? []) as VtkDataArrayLike[];
+  for (let index = 0; index < arrays.length; index += 1) {
+    const array = arrays[index];
     const data = array.getData?.();
-    if (!name || !data) continue;
-    map.set(name, {
-      data,
-      numComponents: Math.max(1, array.getNumberOfComponents?.() ?? 1),
-    });
+    const numComponents = validComponentCount(array);
+    if (!data || numComponents === 0) continue;
+    map.set(index, { data, numComponents });
   }
   return map;
 }
@@ -226,16 +279,15 @@ function orderedRowIds(
   sortColumn: SpreadsheetColumn | null,
   sortDir: SortDirection,
   pointsData: ArrayLike<number> | null,
-  arraysByName: Map<string, { data: ArrayLike<number>; numComponents: number }>,
+  arraysByIndex: Map<number, IndexedArrayEntry>,
 ): { ids: Int32Array | null; sortCapped: boolean } {
-  if (!sortColumn) return { ids: null, sortCapped: false };
-  if (sortColumn.kind === "id") {
+  if (!sortColumn || sortColumn.kind === "id") {
     return { ids: null, sortCapped: false };
   }
   if (totalRows > MAX_SORTABLE_ROWS) {
     return { ids: null, sortCapped: true };
   }
-  const accessor = buildAccessor(sortColumn, pointsData, arraysByName);
+  const accessor = buildAccessor(sortColumn, pointsData, arraysByIndex);
   const values = new Float64Array(totalRows);
   const ids = new Int32Array(totalRows);
   for (let row = 0; row < totalRows; row += 1) {
@@ -263,7 +315,7 @@ export function readSpreadsheetPage(
   query: PageQuery,
   datasetType?: string | null,
 ): SpreadsheetPage {
-  const pageSize = Math.max(1, Math.min(200, Math.trunc(query.pageSize ?? DEFAULT_PAGE_SIZE)));
+  const pageSize = clampedInt(query.pageSize, DEFAULT_PAGE_SIZE, 1, 200);
   const sortDir: SortDirection = query.sortDir === "desc" ? "desc" : "asc";
   const summary = summarizeSpreadsheet(output, datasetType);
   if (!output || !summary) {
@@ -283,7 +335,7 @@ export function readSpreadsheetPage(
   const totalRows = query.domain === "cell" ? summary.cellCount : summary.pointCount;
   const columns = query.domain === "cell" ? summary.cellColumns : summary.pointColumns;
   const totalPages = totalRows > 0 ? Math.ceil(totalRows / pageSize) : 0;
-  const page = totalPages > 0 ? Math.max(0, Math.min(Math.trunc(query.page), totalPages - 1)) : 0;
+  const page = totalPages > 0 ? clampedInt(query.page, 0, 0, totalPages - 1) : 0;
 
   if (totalRows === 0) {
     return {
@@ -302,17 +354,17 @@ export function readSpreadsheetPage(
 
   const attributes = query.domain === "cell" ? output.getCellData?.() : output.getPointData?.();
   const pointsData = query.domain === "point" ? (output.getPoints?.()?.getData?.() ?? null) : null;
-  const arraysByName = arrayLookup(attributes);
+  const arraysByIndex = arrayLookup(attributes);
   const sortColumn = query.sortKey ? columns.find((col) => col.key === query.sortKey) ?? null : null;
   const { ids: sortedIds, sortCapped } = orderedRowIds(
     totalRows,
     sortColumn,
     sortDir,
     pointsData,
-    arraysByName,
+    arraysByIndex,
   );
   const reverseById = sortColumn?.kind === "id" && sortDir === "desc";
-  const accessors = columns.map((col) => buildAccessor(col, pointsData, arraysByName));
+  const accessors = columns.map((col) => buildAccessor(col, pointsData, arraysByIndex));
 
   const start = page * pageSize;
   const end = Math.min(totalRows, start + pageSize);
@@ -357,7 +409,7 @@ export function spreadsheetToCsv(
   domain: AttributeDomain,
   options: { sortKey?: string | null; sortDir?: SortDirection; maxRows?: number } = {},
 ): { csv: string; exportedRows: number; totalRows: number; truncated: boolean } {
-  const maxRows = Math.max(1, Math.min(MAX_CSV_EXPORT_ROWS, Math.trunc(options.maxRows ?? MAX_CSV_EXPORT_ROWS)));
+  const maxRows = clampedInt(options.maxRows, MAX_CSV_EXPORT_ROWS, 1, MAX_CSV_EXPORT_ROWS);
   const summary = summarizeSpreadsheet(output);
   if (!output || !summary) {
     return { csv: "ID\n", exportedRows: 0, totalRows: 0, truncated: false };
@@ -366,12 +418,12 @@ export function spreadsheetToCsv(
   const columns = domain === "cell" ? summary.cellColumns : summary.pointColumns;
   const attributes = domain === "cell" ? output.getCellData?.() : output.getPointData?.();
   const pointsData = domain === "point" ? (output.getPoints?.()?.getData?.() ?? null) : null;
-  const arraysByName = arrayLookup(attributes);
+  const arraysByIndex = arrayLookup(attributes);
   const sortDir: SortDirection = options.sortDir === "desc" ? "desc" : "asc";
   const sortColumn = options.sortKey ? columns.find((col) => col.key === options.sortKey) ?? null : null;
-  const { ids: sortedIds } = orderedRowIds(totalRows, sortColumn, sortDir, pointsData, arraysByName);
+  const { ids: sortedIds } = orderedRowIds(totalRows, sortColumn, sortDir, pointsData, arraysByIndex);
   const reverseById = sortColumn?.kind === "id" && sortDir === "desc";
-  const accessors = columns.map((col) => buildAccessor(col, pointsData, arraysByName));
+  const accessors = columns.map((col) => buildAccessor(col, pointsData, arraysByIndex));
 
   const exportedRows = Math.min(totalRows, maxRows);
   const lines: string[] = [columns.map((col) => escapeCsvCell(col.label)).join(",")];

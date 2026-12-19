@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import vtkImageData from "@kitware/vtk.js/Common/DataModel/ImageData";
 import vtkPolyData from "@kitware/vtk.js/Common/DataModel/PolyData";
 import vtkPoints from "@kitware/vtk.js/Common/Core/Points";
 import {
@@ -29,11 +30,27 @@ describe("outline controller", () => {
     expect(onLight[0]).toBeLessThan(0.3);
   });
 
-  it("returns null when dataset bounds are empty or non-finite", () => {
+  it("returns null for empty PolyData, empty ImageData, and null", () => {
     const renderer = { addActor: vi.fn(), removeActor: vi.fn() } as unknown as VtkRenderer;
-    const empty = vtkPolyData.newInstance() as unknown as VtkDataSet;
-    expect(createOutlineController(renderer, empty)).toBeNull();
+    const emptyPoly = vtkPolyData.newInstance() as unknown as VtkDataSet;
+    const emptyImage = vtkImageData.newInstance() as unknown as VtkDataSet;
+    expect(createOutlineController(renderer, emptyPoly)).toBeNull();
+    expect(createOutlineController(renderer, emptyImage)).toBeNull();
     expect(createOutlineController(renderer, null)).toBeNull();
+  });
+
+  it("supports non-empty ImageData and creates a non-pickable actor", () => {
+    const addActor = vi.fn();
+    const renderer = { addActor, removeActor: vi.fn() } as unknown as VtkRenderer;
+    const image = vtkImageData.newInstance();
+    image.setDimensions(3, 3, 3);
+    const controller = createOutlineController(renderer, image as unknown as VtkDataSet);
+    expect(controller).not.toBeNull();
+    controller!.apply(true, [0, 0, 0]);
+    expect(addActor).toHaveBeenCalledTimes(1);
+    const attachedActor = addActor.mock.calls[0][0] as { getPickable?: () => boolean };
+    expect(attachedActor.getPickable?.()).toBe(false);
+    controller!.delete();
   });
 
   it("lazily attaches, updates color, detaches, and deletes idempotently", () => {

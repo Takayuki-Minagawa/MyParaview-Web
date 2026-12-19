@@ -1,9 +1,10 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { useMessages } from "../../i18n-context";
 import {
   DEFAULT_PAGE_SIZE,
   MAX_CSV_EXPORT_ROWS,
   MAX_SORTABLE_ROWS,
+  MAX_SPREADSHEET_COLUMNS,
   type AttributeDomain,
   type PageQuery,
   type SortDirection,
@@ -26,47 +27,41 @@ function formatCellValue(value: number | null, kind: "id" | "coord" | "array"): 
   return Number(value.toPrecision(6)).toString();
 }
 
-export const DataInspectorDrawer = memo(function DataInspectorDrawer({
-  open,
+function defaultDomainFor(summary: SpreadsheetSummary): AttributeDomain {
+  return summary.pointCount === 0 && summary.cellCount > 0 ? "cell" : "point";
+}
+
+interface DrawerBodyProps {
+  summary: SpreadsheetSummary;
+  readPage: (query: PageQuery) => SpreadsheetPage;
+  onExportCsv: (domain: AttributeDomain, sortKey: string | null, sortDir: SortDirection) => void;
+  onClose: () => void;
+}
+
+function DataInspectorBody({
   summary,
   readPage,
   onExportCsv,
   onClose,
-}: DataInspectorDrawerProps) {
+}: DrawerBodyProps) {
   const messages = useMessages();
-  const [domain, setDomain] = useState<AttributeDomain>("point");
+  const [domain, setDomain] = useState<AttributeDomain>(() => defaultDomainFor(summary));
   const [page, setPage] = useState(0);
   const [sortKey, setSortKey] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<SortDirection>("asc");
   const [jumpDraft, setJumpDraft] = useState("");
   const [highlightedId, setHighlightedId] = useState<number | null>(null);
 
-  // Reset paging/sorting when the underlying loaded scene changes.
-  useEffect(() => {
-    setPage(0);
-    setSortKey(null);
-    setSortDir("asc");
-    setJumpDraft("");
-    setHighlightedId(null);
-    if (summary && summary.pointCount === 0 && summary.cellCount > 0) {
-      setDomain("cell");
-    } else {
-      setDomain("point");
-    }
-  }, [summary]);
-
-  const data = useMemo(() => {
-    if (!open || !summary) return null;
-    return readPage({
+  const data = useMemo(
+    () => readPage({
       domain,
       page,
       pageSize: DEFAULT_PAGE_SIZE,
       sortKey,
       sortDir,
-    });
-  }, [open, summary, readPage, domain, page, sortKey, sortDir]);
-
-  if (!open || !summary || !data) return null;
+    }),
+    [readPage, domain, page, sortKey, sortDir],
+  );
 
   const toggleSort = (key: string) => {
     setHighlightedId(null);
@@ -91,9 +86,11 @@ export const DataInspectorDrawer = memo(function DataInspectorDrawer({
     setHighlightedId(null);
   };
 
+  const trimmedJump = jumpDraft.trim();
   const handleJumpSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    const parsed = Number(jumpDraft.trim());
+    if (!trimmedJump) return;
+    const parsed = Number(trimmedJump);
     if (!Number.isInteger(parsed) || parsed < 0 || parsed >= data.totalRows) return;
     // Reset sorting to ID ascending so the target row lands on a deterministic page.
     setSortKey(null);
@@ -141,7 +138,7 @@ export const DataInspectorDrawer = memo(function DataInspectorDrawer({
               onChange={(event) => setJumpDraft(event.target.value)}
             />
           </label>
-          <button type="submit" disabled={data.totalRows === 0}>
+          <button type="submit" disabled={data.totalRows === 0 || !trimmedJump}>
             {messages.viewer.spreadsheetJump}
           </button>
         </form>
@@ -149,15 +146,32 @@ export const DataInspectorDrawer = memo(function DataInspectorDrawer({
           type="button"
           disabled={data.totalRows === 0}
           onClick={() => onExportCsv(domain, data.sortKey, data.sortDir)}
-          title={data.totalRows > MAX_CSV_EXPORT_ROWS ? messages.viewer.spreadsheetCsvCapped : undefined}
+          title={data.totalRows > MAX_CSV_EXPORT_ROWS
+            ? messages.viewer.spreadsheetCsvCapped.replace(
+              "{limit}",
+              MAX_CSV_EXPORT_ROWS.toLocaleString(),
+            )
+            : undefined}
         >
           {messages.viewer.spreadsheetExportCsv}
         </button>
         <div className="data-inspector-pager" role="group" aria-label={messages.viewer.spreadsheetPagination}>
-          <button type="button" disabled={data.page <= 0} onClick={() => setPage(0)}>
+          <button
+            type="button"
+            aria-label={messages.viewer.spreadsheetFirstPage}
+            title={messages.viewer.spreadsheetFirstPage}
+            disabled={data.page <= 0}
+            onClick={() => setPage(0)}
+          >
             «
           </button>
-          <button type="button" disabled={data.page <= 0} onClick={() => setPage(Math.max(0, data.page - 1))}>
+          <button
+            type="button"
+            aria-label={messages.viewer.spreadsheetPrevPage}
+            title={messages.viewer.spreadsheetPrevPage}
+            disabled={data.page <= 0}
+            onClick={() => setPage(Math.max(0, data.page - 1))}
+          >
             ‹
           </button>
           <span className="muted">
@@ -165,6 +179,8 @@ export const DataInspectorDrawer = memo(function DataInspectorDrawer({
           </span>
           <button
             type="button"
+            aria-label={messages.viewer.spreadsheetNextPage}
+            title={messages.viewer.spreadsheetNextPage}
             disabled={data.page + 1 >= data.totalPages}
             onClick={() => setPage(Math.min(data.totalPages - 1, data.page + 1))}
           >
@@ -172,6 +188,8 @@ export const DataInspectorDrawer = memo(function DataInspectorDrawer({
           </button>
           <button
             type="button"
+            aria-label={messages.viewer.spreadsheetLastPage}
+            title={messages.viewer.spreadsheetLastPage}
             disabled={data.page + 1 >= data.totalPages}
             onClick={() => setPage(Math.max(0, data.totalPages - 1))}
           >
@@ -197,7 +215,14 @@ export const DataInspectorDrawer = memo(function DataInspectorDrawer({
               )}
             </span>
           )}
-          {summary.truncatedColumns && <span>{messages.viewer.spreadsheetColumnsCapped}</span>}
+          {summary.truncatedColumns && (
+            <span>
+              {messages.viewer.spreadsheetColumnsCapped.replace(
+                "{limit}",
+                MAX_SPREADSHEET_COLUMNS.toLocaleString(),
+              )}
+            </span>
+          )}
         </div>
       )}
       <div className="data-inspector-table-wrap">
@@ -241,5 +266,33 @@ export const DataInspectorDrawer = memo(function DataInspectorDrawer({
         )}
       </div>
     </section>
+  );
+}
+
+/** Keying DataInspectorBody by summary identity resets domain/page/sort
+ * synchronously when a new scene loads, avoiding any stale-state frame. */
+export const DataInspectorDrawer = memo(function DataInspectorDrawer({
+  open,
+  summary,
+  readPage,
+  onExportCsv,
+  onClose,
+}: DataInspectorDrawerProps) {
+  const summaryKeyRef = useRef<{ summary: SpreadsheetSummary | null; id: number }>({
+    summary: null,
+    id: 0,
+  });
+  if (summaryKeyRef.current.summary !== summary) {
+    summaryKeyRef.current = { summary, id: summaryKeyRef.current.id + 1 };
+  }
+  if (!open || !summary) return null;
+  return (
+    <DataInspectorBody
+      key={summaryKeyRef.current.id}
+      summary={summary}
+      readPage={readPage}
+      onExportCsv={onExportCsv}
+      onClose={onClose}
+    />
   );
 });

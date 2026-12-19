@@ -730,6 +730,7 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
     const scene = ctx.current;
     if (!scene) return;
     outlineControllerRef.current?.apply(outlineVisible, backgroundRef.current);
+    if (outlineVisible) scene.renderer.resetCameraClippingRange();
     scene.renderWindow.render();
   }, [outlineVisible]);
 

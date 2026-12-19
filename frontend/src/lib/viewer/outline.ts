@@ -30,7 +30,11 @@ export function createOutlineController(
   renderer: VtkRenderer,
   output: VtkDataSet | null,
 ): OutlineController | null {
-  if (!output || !hasFiniteBounds(output.getBounds?.())) return null;
+  if (
+    !output
+    || (output.getNumberOfPoints?.() ?? 0) <= 0
+    || !hasFiniteBounds(output.getBounds?.())
+  ) return null;
 
   let filter: VtkObject | null = null;
   let mapper: VtkObject | null = null;
@@ -46,6 +50,7 @@ export function createOutlineController(
     outlineMapper.setInputConnection(outlineFilter.getOutputPort());
     const outlineActor = vtkActor.newInstance();
     outlineActor.setMapper(outlineMapper);
+    outlineActor.setPickable(false);
     outlineActor.getProperty().setLineWidth(1.5);
     filter = outlineFilter;
     mapper = outlineMapper;

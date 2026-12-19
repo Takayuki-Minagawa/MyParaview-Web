@@ -7,6 +7,7 @@ import type {
   ProjectRole,
   ScalarSelection,
 } from "./types";
+import { TopBar } from "./components/TopBar";
 import { DatasetPanel } from "./components/DatasetPanel";
 import { PropertiesPanel } from "./components/PropertiesPanel";
 import type { VtkViewerHandle } from "./components/VtkViewer";
@@ -24,6 +25,8 @@ import { isLocalDataset, isLocalDatasetId, type SceneSummary } from "./lib/local
 import { triggerBlobDownload } from "./lib/download";
 import type { Language, ThemeMode } from "./i18n";
 import { MessagesProvider, useMessages } from "./i18n-context";
+import { useAppearancePreferences } from "./hooks/useAppearancePreferences";
+import { useErrorBanners } from "./hooks/useErrorBanners";
 import { useProjectScope } from "./hooks/useProjectScope";
 import { useDisplayState } from "./hooks/useDisplayState";
 import { useDisplayHistoryShortcuts } from "./hooks/useDisplayHistoryShortcuts";
@@ -39,50 +42,16 @@ import { useServerConnection } from "./hooks/useServerConnection";
 import { useLocalDatasets } from "./hooks/useLocalDatasets";
 import { useLayoutPreferences } from "./hooks/useLayoutPreferences";
 
-const LANGUAGE_STORAGE_KEY = "pvweb-language";
-const THEME_STORAGE_KEY = "pvweb-theme";
-
-const readStoredLanguage = (): Language => {
-  const value = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
-  return value === "en" ? "en" : "ja";
-};
-
-const systemTheme = (): ThemeMode =>
-  window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
-
-const readStoredTheme = (): ThemeMode => {
-  const value = window.localStorage.getItem(THEME_STORAGE_KEY);
-  if (value === "light" || value === "dark") return value;
-  return systemTheme();
-};
-
-const hasStoredTheme = (): boolean => {
-  const value = window.localStorage.getItem(THEME_STORAGE_KEY);
-  return value === "light" || value === "dark";
-};
-
 export function App() {
-  const [language, setLanguage] = useState<Language>(readStoredLanguage);
-  const [theme, setThemeState] = useState<ThemeMode>(readStoredTheme);
-  // Only an explicit choice is persisted; otherwise the theme keeps
-  // following the system preference on later visits.
-  const [themeExplicit, setThemeExplicit] = useState(hasStoredTheme);
-  const setTheme = useCallback((next: ThemeMode) => {
-    setThemeExplicit(true);
-    setThemeState(next);
-  }, []);
-  const resetAppearance = useCallback(() => {
-    setLanguage("ja");
-    setThemeExplicit(false);
-    setThemeState(systemTheme());
-  }, []);
+  const {
+    language, setLanguage, theme, setTheme, resetAppearance,
+  } = useAppearancePreferences();
   return (
     <MessagesProvider language={language}>
       <AppBody
         language={language}
         onLanguage={setLanguage}
         theme={theme}
-        themeExplicit={themeExplicit}
         onTheme={setTheme}
         onResetAppearance={resetAppearance}
       />
@@ -94,13 +63,12 @@ interface AppBodyProps {
   language: Language;
   onLanguage: (language: Language) => void;
   theme: ThemeMode;
-  themeExplicit: boolean;
   onTheme: (theme: ThemeMode) => void;
   onResetAppearance: () => void;
 }
 
 function AppBody({
-  language, onLanguage, theme, themeExplicit, onTheme, onResetAppearance,
+  language, onLanguage, theme, onTheme, onResetAppearance,
 }: AppBodyProps) {
   const t = useMessages();
   const [manualOpen, setManualOpen] = useState(false);
@@ -109,7 +77,6 @@ function AppBody({
   const [selectedDatasetId, setSelectedDatasetId] = useState<string | null>(null);
   const [clientExportPending, setClientExportPending] = useState(false);
   const [comparisonEnabled, setComparisonEnabled] = useState(false);
-  const [errors, setErrors] = useState<string[]>([]);
   const [viewerLoadState, setViewerLoadState] = useState<ViewerLoadState | null>(null);
   const viewerRef = useRef<VtkViewerHandle | null>(null);
   const [authState, setAuthState] = useState({
@@ -130,32 +97,9 @@ function AppBody({
     redo: display.redo,
   });
   const scope = useProjectScope();
-
-  // ---- error banners: multiple concurrent failures no longer clobber each other
-  const pushError = useCallback((message: string) => {
-    setErrors((previous) =>
-      previous.includes(message) ? previous : [...previous.slice(-2), message],
-    );
-  }, []);
-  const clearErrorsByPrefix = useCallback((prefix: string) => {
-    setErrors((previous) => {
-      const next = previous.filter((entry) => !entry.startsWith(`${prefix}:`));
-      return next.length === previous.length ? previous : next;
-    });
-  }, []);
-  const clearErrors = useCallback(() => setErrors([]), []);
-  const dismissError = useCallback((index: number) => {
-    setErrors((previous) => previous.filter((_, position) => position !== index));
-  }, []);
-
-  const guard = useCallback(async (fn: () => Promise<void>) => {
-    try {
-      clearErrors();
-      await fn();
-    } catch (e) {
-      pushError(String(e));
-    }
-  }, [clearErrors, pushError]);
+  const {
+    errors, pushError, clearErrorsByPrefix, clearErrors, dismissError, guard,
+  } = useErrorBanners();
 
   const errorPrefixes = useMemo(() => ({
     dataset: t.errors.datasetUpdate,
@@ -235,14 +179,6 @@ function AppBody({
     if (layout.backgroundChoice === "white") return [1, 1, 1];
     return theme === "dark" ? [0.09, 0.11, 0.15] : [0.96, 0.97, 0.99];
   }, [layout.backgroundChoice, theme]);
-
-  useEffect(() => {
-    document.documentElement.lang = language;
-    document.documentElement.dataset.theme = theme;
-    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
-    if (themeExplicit) window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-    else window.localStorage.removeItem(THEME_STORAGE_KEY);
-  }, [language, theme, themeExplicit]);
 
   useEffect(() => {
     let disposed = false;
@@ -638,7 +574,6 @@ function AppBody({
 
   const onColorRangeResolved = useCallback(
     (selection: ScalarSelection, range: [number, number]) => {
-      display.setRuntimeColorRange((previous) => previous);
       if (
         display.colorBy?.name === selection.name &&
         display.colorBy.association === selection.association
@@ -775,12 +710,18 @@ function AppBody({
     display.representation, display.colorBy, display.colorMap, errors,
   ]);
 
+  const resetLayoutAll = layout.resetAll;
   const resetPreferences = useCallback(() => {
-    layout.resetAll();
-    window.localStorage.removeItem(LANGUAGE_STORAGE_KEY);
-    window.localStorage.removeItem(THEME_STORAGE_KEY);
+    resetLayoutAll();
     onResetAppearance();
-  }, [layout, onResetAppearance]);
+  }, [resetLayoutAll, onResetAppearance]);
+
+  const onLogin = useCallback(() => { void login(); }, []);
+  const onLogout = useCallback(() => { void logout(); }, []);
+  const onToggleComparison = useCallback(() => {
+    setComparisonEnabled((value) => !value);
+  }, []);
+  const onOpenManual = useCallback(() => setManualOpen(true), []);
 
   const loadStateText = viewerLoadState === "loading"
     ? t.connection.loadStateLoading
@@ -802,114 +743,35 @@ function AppBody({
 
   return (
     <div className="app">
-      <header className="topbar">
-        <span className="logo">◵ {t.common.appName}</span>
-        <span className="subtitle">{t.common.subtitle}</span>
-        <span className="capability-badge" title={t.capabilities.title}>
-          {browserCapabilities.renderer} · {browserCapabilities.webgpu ? t.capabilities.webgpuDetected : t.capabilities.webgpuMissing}
-          {` · ${browserCapabilities.wasm ? t.capabilities.wasmAvailable : t.capabilities.wasmMissing}`}
-          {serverCapabilities?.paraview_worker ? ` · ${t.capabilities.worker}` : ""}
-        </span>
-        <div className="auth-controls">
-          {!authState.ready ? (
-            <span className="muted">{t.auth.checking}</span>
-          ) : authState.configured && !authState.authenticated ? (
-            <button onClick={() => void login()}>{t.auth.login}</button>
-          ) : authState.configured ? (
-            <button onClick={() => void logout()}>{t.auth.logout}</button>
-          ) : null}
-        </div>
-        <div className="mode-controls" role="group" aria-label={t.common.displaySettings}>
-          <div className="segmented" role="group" aria-label={t.layout.themeGroup}>
-            <button aria-pressed={theme === "light"} onClick={() => onTheme("light")}>
-              {t.common.light}
-            </button>
-            <button aria-pressed={theme === "dark"} onClick={() => onTheme("dark")}>
-              {t.common.dark}
-            </button>
-          </div>
-          <div className="segmented" role="group" aria-label={t.layout.languageGroup}>
-            <button aria-pressed={language === "ja"} onClick={() => onLanguage("ja")}>
-              {t.common.japanese}
-            </button>
-            <button aria-pressed={language === "en"} onClick={() => onLanguage("en")}>
-              {t.common.english}
-            </button>
-          </div>
-          <select
-            aria-label={t.properties.background}
-            value={layout.backgroundChoice}
-            onChange={(event) =>
-              layout.setBackgroundChoice(event.target.value as typeof layout.backgroundChoice)
-            }
-          >
-            {(Object.keys(t.properties.backgroundNames) as Array<
-              keyof typeof t.properties.backgroundNames
-            >).map((choice) => (
-              <option key={choice} value={choice}>
-                {t.properties.backgroundNames[choice]}
-              </option>
-            ))}
-          </select>
-          <button
-            onClick={copyShareLink}
-            disabled={!currentProjectId}
-            title={currentProjectId ? undefined : t.connection.projectRequired}
-          >
-            {shareCopied ? t.common.copied : t.common.copyLink}
-          </button>
-          <button
-            aria-pressed={comparisonEnabled}
-            disabled={!selectedDataset || !!remoteSession}
-            onClick={() => setComparisonEnabled((value) => !value)}
-          >
-            {t.viewer.comparisonToggle}
-          </button>
-          <button onClick={() => setManualOpen(true)}>{t.common.manual}</button>
-          <button onClick={resetPreferences} title={t.layout.resetPreferencesHint}>
-            {t.layout.resetPreferences}
-          </button>
-        </div>
-        <div className="panel-toggles" role="group" aria-label={t.layout.panelsGroup}>
-          <button
-            aria-expanded={!layout.leftCollapsed}
-            aria-controls="dataset-panel"
-            aria-label={`${t.datasetPanel.datasets}: ${layout.leftCollapsed ? t.layout.panelOpen : t.layout.panelClose}`}
-            title={`${t.datasetPanel.datasets}: ${layout.leftCollapsed ? t.layout.panelOpen : t.layout.panelClose}`}
-            onClick={layout.toggleLeft}
-          >
-            {t.datasetPanel.datasets}
-          </button>
-          <button
-            aria-expanded={!layout.rightCollapsed}
-            aria-controls="properties-panel"
-            aria-label={`${t.properties.title}: ${layout.rightCollapsed ? t.layout.panelOpen : t.layout.panelClose}`}
-            title={`${t.properties.title}: ${layout.rightCollapsed ? t.layout.panelOpen : t.layout.panelClose}`}
-            onClick={layout.toggleRight}
-          >
-            {t.properties.title}
-          </button>
-          <button
-            onClick={layout.maximizeViewer}
-            disabled={layout.leftCollapsed && layout.rightCollapsed}
-          >
-            {t.layout.maximizeViewer}
-          </button>
-          <button onClick={layout.resetLayout}>{t.layout.resetLayout}</button>
-        </div>
-        {errors.map((message, index) => (
-          <span key={`${index}-${message}`} className="error-banner" role="alert">
-            {message}
-            <button
-              className="link-button"
-              aria-label={t.common.dismiss}
-              onClick={() => dismissError(index)}
-            >
-              ×
-            </button>
-          </span>
-        ))}
-      </header>
+      <TopBar
+        browserCapabilities={browserCapabilities}
+        hasParaviewWorker={!!serverCapabilities?.paraview_worker}
+        authState={authState}
+        onLogin={onLogin}
+        onLogout={onLogout}
+        language={language}
+        onLanguage={onLanguage}
+        theme={theme}
+        onTheme={onTheme}
+        backgroundChoice={layout.backgroundChoice}
+        onBackgroundChoice={layout.setBackgroundChoice}
+        canCopyShareLink={!!currentProjectId}
+        shareCopied={shareCopied}
+        onCopyShareLink={copyShareLink}
+        comparisonEnabled={comparisonEnabled}
+        canToggleComparison={!!selectedDataset && !remoteSession}
+        onToggleComparison={onToggleComparison}
+        onOpenManual={onOpenManual}
+        onResetPreferences={resetPreferences}
+        leftCollapsed={layout.leftCollapsed}
+        rightCollapsed={layout.rightCollapsed}
+        onToggleLeft={layout.toggleLeft}
+        onToggleRight={layout.toggleRight}
+        onMaximizeViewer={layout.maximizeViewer}
+        onResetLayout={layout.resetLayout}
+        errors={errors}
+        onDismissError={dismissError}
+      />
 
       <div
         className={`workspace${layout.leftCollapsed ? " left-collapsed" : ""}${

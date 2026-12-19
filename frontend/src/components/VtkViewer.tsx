@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import type {
   CameraState,
   ColorMapName,
@@ -10,10 +10,11 @@ import type {
   TableCoordinates,
   VolumeOpacityPoint,
 } from "../types";
-import { colorMapCssGradient, retainColorMap } from "../lib/colormap";
+import { retainColorMap } from "../lib/colormap";
 import { triggerBlobDownload } from "../lib/download";
 import { useMessages } from "../i18n-context";
 import type {
+  CameraPreset,
   DisplaySettings,
   Scene,
   VtkGenericRenderWindow,
@@ -59,14 +60,14 @@ import {
 import {
   createVectorGlyphController,
   pointVectorArrayNames,
-  VECTOR_GLYPH_SCALE_MAX,
-  VECTOR_GLYPH_SCALE_MIN,
   type VectorGlyphController,
   type VectorGlyphSettings,
   type VectorGlyphSummary,
 } from "../lib/viewer/vectorGlyph";
 import { viewerContextPool } from "../lib/viewer/contextPool";
 import type { ViewerLoadState } from "../hooks/useTimestepPlayback";
+import { ViewerToolbars, type PlaneDraft } from "./viewer/ViewerToolbars";
+import { ViewerOverlays } from "./viewer/ViewerOverlays";
 
 import "@kitware/vtk.js/Rendering/Profiles/Geometry";
 import "@kitware/vtk.js/Rendering/Profiles/Volume";
@@ -163,7 +164,7 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
   const vectorGlyphSettingsRef = useRef(vectorGlyphSettings);
   vectorGlyphSettingsRef.current = vectorGlyphSettings;
   const [planeDefinition, setPlaneDefinition] = useState<PlaneDefinition | null>(null);
-  const [planeDraft, setPlaneDraft] = useState<{ origin: string[]; normal: string[] }>({
+  const [planeDraft, setPlaneDraft] = useState<PlaneDraft>({
     origin: ["", "", ""], normal: ["", "", ""],
   });
   const [planeDraftInvalid, setPlaneDraftInvalid] = useState(false);
@@ -264,7 +265,15 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
   }), []);
 
   useEffect(() => {
-    if (!containerRef.current || !renderable || !url || !datasetType) return;
+    if (!containerRef.current || !renderable || !url || !datasetType) {
+      setStatus("");
+      setVectorArrays([]);
+      setVectorGlyphSummary(null);
+      setPlaneDefinition(null);
+      setProbeResult(null);
+      setMeasurementResult(null);
+      return;
+    }
     let disposed = false;
     const isDisposed = () => disposed;
     const abortController = new AbortController();
@@ -274,6 +283,8 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
     setVectorArrays([]);
     setVectorGlyphSummary(null);
     setPlaneDefinition(null);
+    setProbeResult(null);
+    setMeasurementResult(null);
     const contextLease = viewerContextPool.tryAcquire(contextOwner);
     if (!contextLease) {
       setStatus(strings.viewer.webglContextLimit);
@@ -525,7 +536,7 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
     setPlaneDraftInvalid(false);
   }, [planeDefinition]);
 
-  const applyPlaneDraft = () => {
+  const applyPlaneDraft = useCallback(() => {
     const parse = (values: string[]) => values.map((value) => (
       value.trim() === "" ? NaN : Number(value)
     ));
@@ -537,26 +548,88 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
         normal: normal as [number, number, number],
       });
     setPlaneDraftInvalid(!applied);
-  };
+  }, [planeDraft]);
 
-  const copyText = (text: string) => {
-    void navigator.clipboard?.writeText(text)
-      .then(() => setCopyNotice(messagesRef.current.viewer.resultCopied))
-      .catch(() => setCopyNotice(messagesRef.current.viewer.copyFailed))
-      .finally(() => window.setTimeout(() => setCopyNotice(null), 2000));
-  };
+  const mountedRef = useRef(true);
+  const copyNoticeTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyNoticeTimerRef.current !== null) {
+        window.clearTimeout(copyNoticeTimerRef.current);
+        copyNoticeTimerRef.current = null;
+      }
+    };
+  }, []);
 
-  const probeAsText = () => {
-    if (!probeResult) return "";
-    const lines = [
-      `${messages.viewer.probePosition}: ${probeResult.worldPosition?.map((value) => Number(value).toPrecision(6)).join(", ") ?? "-"}`,
-      `${messages.viewer.probePoint}: ${probeResult.pointId ?? "-"}`,
-      `${messages.viewer.probeCell}: ${probeResult.cellId ?? "-"}`,
-      ...probeResult.values.map((entry) => `${entry.association} ${entry.name}: ${entry.value.toPrecision(7)}`),
-      messages.common.unitsUndefined,
-    ];
-    return lines.join("\n");
-  };
+  const showCopyNotice = useCallback((notice: string) => {
+    if (!mountedRef.current) return;
+    setCopyNotice(notice);
+    if (copyNoticeTimerRef.current !== null) window.clearTimeout(copyNoticeTimerRef.current);
+    copyNoticeTimerRef.current = window.setTimeout(() => {
+      copyNoticeTimerRef.current = null;
+      if (mountedRef.current) setCopyNotice(null);
+    }, 2000);
+  }, []);
+
+  const copyText = useCallback((text: string) => {
+    const writeText = navigator.clipboard?.writeText;
+    if (typeof writeText !== "function") {
+      showCopyNotice(messagesRef.current.viewer.copyFailed);
+      return;
+    }
+    void writeText.call(navigator.clipboard, text)
+      .then(() => showCopyNotice(messagesRef.current.viewer.resultCopied))
+      .catch(() => showCopyNotice(messagesRef.current.viewer.copyFailed));
+  }, [showCopyNotice]);
+
+  const onToggleProjection = useCallback(() => toggleProjection(ctx.current), []);
+  const onCameraPreset = useCallback((preset: CameraPreset) => {
+    applyCameraPreset(ctx.current, preset);
+  }, []);
+  const onToggleProbe = useCallback(() => {
+    const next = !probeEnabledRef.current;
+    setProbeEnabled(next);
+    if (next) {
+      setPlaneSettings((current) => (current.enabled ? { ...current, enabled: false } : current));
+      setMeasurementSettings((current) => (
+        current.enabled ? { ...current, enabled: false } : current
+      ));
+    }
+  }, []);
+  const onSelectPlaneMode = useCallback((mode: "clip" | "slice") => {
+    setProbeEnabled(false);
+    setMeasurementSettings((current) => (
+      current.enabled ? { ...current, enabled: false } : current
+    ));
+    setPlaneSettings((current) => ({
+      ...current,
+      enabled: current.mode !== mode || !current.enabled,
+      mode,
+    }));
+  }, []);
+  const onPlaneAxis = useCallback((axis: "X" | "Y" | "Z") => {
+    setPlaneSettings((current) => ({ ...current, axis }));
+  }, []);
+  const onPlaneFlip = useCallback(() => {
+    setPlaneSettings((current) => ({ ...current, inverted: !current.inverted }));
+  }, []);
+  const onPlaneReset = useCallback(() => {
+    planeControllerRef.current?.reset();
+  }, []);
+  const onSelectMeasurementMode = useCallback((mode: "distance" | "angle") => {
+    setProbeEnabled(false);
+    setPlaneSettings((current) => (current.enabled ? { ...current, enabled: false } : current));
+    setMeasurementSettings((current) => ({
+      enabled: current.mode !== mode || !current.enabled,
+      mode,
+    }));
+  }, []);
+  const onMeasurementReset = useCallback(() => {
+    measurementControllerRef.current?.reset();
+  }, []);
+  const onCloseProbe = useCallback(() => setProbeResult(null), []);
 
   useEffect(() => {
     probeControllerRef.current?.setEnabled(probeEnabled);
@@ -627,289 +700,51 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
   return (
     <div className="viewer" aria-label={viewerLabel}>
       <div ref={containerRef} className="viewer-canvas" />
-      <div className="viewer-tools">
-      {renderable && (
-        <div className="viewer-toolbar" aria-label={messages.viewer.standardViews}>
-          <button
-            aria-pressed={cameraState?.parallel_projection ?? false}
-            onClick={() => toggleProjection(ctx.current)}
-            title={messages.viewer.projectionHint}
-          >{messages.viewer.parallelProjection}</button>
-          <button onClick={() => applyCameraPreset(ctx.current, "front")}>{messages.viewer.front}</button>
-          <button onClick={() => applyCameraPreset(ctx.current, "back")}>{messages.viewer.back}</button>
-          <button onClick={() => applyCameraPreset(ctx.current, "side")}>{messages.viewer.side}</button>
-          <button onClick={() => applyCameraPreset(ctx.current, "top")}>{messages.viewer.top}</button>
-          <button onClick={() => applyCameraPreset(ctx.current, "bottom")}>{messages.viewer.bottom}</button>
-          <button onClick={() => applyCameraPreset(ctx.current, "isometric")}>{messages.viewer.isometric}</button>
-        </div>
-      )}
-      {planeToolAvailable && (
-        <div className="viewer-toolbar viewer-plane-toolbar" aria-label={messages.viewer.planeTools}>
-          <button
-            aria-pressed={probeEnabled}
-            onClick={() => {
-              const next = !probeEnabled;
-              setProbeEnabled(next);
-              if (next) {
-                setPlaneSettings((current) => ({ ...current, enabled: false }));
-                setMeasurementSettings((current) => ({ ...current, enabled: false }));
-              }
-            }}
-          >
-            {messages.viewer.probe}
-          </button>
-          {(["clip", "slice"] as const).map((mode) => (
-            <button
-              key={mode}
-              aria-pressed={planeSettings.enabled && planeSettings.mode === mode}
-              onClick={() => {
-                setProbeEnabled(false);
-                setMeasurementSettings((current) => ({ ...current, enabled: false }));
-                setPlaneSettings((current) => ({
-                  ...current,
-                  enabled: current.mode !== mode || !current.enabled,
-                  mode,
-                }));
-              }}
-            >
-              {mode === "clip" ? messages.viewer.clientClip : messages.viewer.clientSlice}
-            </button>
-          ))}
-          {(["distance", "angle"] as const).map((mode) => (
-            <button
-              key={mode}
-              aria-pressed={measurementSettings.enabled && measurementSettings.mode === mode}
-              onClick={() => {
-                setProbeEnabled(false);
-                setPlaneSettings((current) => ({ ...current, enabled: false }));
-                setMeasurementSettings((current) => ({
-                  enabled: current.mode !== mode || !current.enabled,
-                  mode,
-                }));
-              }}
-            >
-              {mode === "distance" ? messages.viewer.measureDistance : messages.viewer.measureAngle}
-            </button>
-          ))}
-          <button
-            disabled={!measurementSettings.enabled}
-            onClick={() => measurementControllerRef.current?.reset()}
-          >
-            {messages.viewer.measureReset}
-          </button>
-          {(["X", "Y", "Z"] as const).map((axis) => (
-            <button
-              key={axis}
-              aria-label={`${messages.viewer.planeNormal} ${axis}`}
-              aria-pressed={planeSettings.axis === axis}
-              disabled={!planeSettings.enabled}
-              onClick={() => setPlaneSettings((current) => ({ ...current, axis }))}
-            >
-              {axis}
-            </button>
-          ))}
-          <button
-            aria-pressed={planeSettings.inverted}
-            disabled={!planeSettings.enabled}
-            onClick={() => setPlaneSettings((current) => ({
-              ...current,
-              inverted: !current.inverted,
-            }))}
-          >
-            {messages.viewer.planeFlip}
-          </button>
-          <button
-            disabled={!planeSettings.enabled}
-            onClick={() => planeControllerRef.current?.reset()}
-          >
-            {messages.viewer.planeReset}
-          </button>
-        </div>
-      )}
-      {planeToolAvailable && planeSettings.enabled && (
-        <form
-          className="viewer-toolbar viewer-plane-numeric"
-          aria-label={messages.viewer.planeNumeric}
-          onSubmit={(event) => {
-            event.preventDefault();
-            applyPlaneDraft();
-          }}
-        >
-          {(["origin", "normal"] as const).map((key) => (
-            <fieldset key={key} className="plane-vector">
-              <legend>{key === "origin" ? messages.plane.origin : messages.plane.normal}</legend>
-              {(["X", "Y", "Z"] as const).map((axis, index) => (
-                <input
-                  key={axis}
-                  type="number"
-                  step="any"
-                  aria-label={`${key === "origin" ? messages.plane.origin : messages.plane.normal} ${axis}`}
-                  aria-invalid={planeDraftInvalid}
-                  value={planeDraft[key][index]}
-                  onChange={(event) => setPlaneDraft((current) => {
-                    const next = [...current[key]];
-                    next[index] = event.target.value;
-                    return { ...current, [key]: next };
-                  })}
-                />
-              ))}
-            </fieldset>
-          ))}
-          <button type="submit">{messages.common.apply}</button>
-          {planeDraftInvalid && (
-            <span className="validation-error" role="alert">{messages.plane.invalid}</span>
-          )}
-        </form>
-      )}
-      {vectorArrays.length > 0 && (
-        <div
-          className="viewer-toolbar viewer-vector-toolbar"
-          aria-label={messages.viewer.vectorGlyphTools}
-        >
-          <button
-            aria-pressed={vectorGlyphSettings.enabled}
-            onClick={() => setVectorGlyphSettings((current) => ({
-              ...current,
-              enabled: !current.enabled,
-            }))}
-          >
-            {messages.viewer.vectorGlyphToggle}
-          </button>
-          <label>
-            <span>{messages.viewer.vectorArray}</span>
-            <select
-              aria-label={messages.viewer.vectorArray}
-              value={vectorGlyphSettings.arrayName ?? ""}
-              onChange={(event) => setVectorGlyphSettings((current) => ({
-                ...current,
-                arrayName: event.target.value,
-              }))}
-            >
-              {vectorArrays.map((name) => <option key={name} value={name}>{name}</option>)}
-            </select>
-          </label>
-          <label>
-            <span>{messages.viewer.vectorScale}</span>
-            <input
-              aria-label={messages.viewer.vectorScale}
-              type="range"
-              min={VECTOR_GLYPH_SCALE_MIN}
-              max={VECTOR_GLYPH_SCALE_MAX}
-              step="0.1"
-              value={vectorGlyphSettings.scale}
-              onChange={(event) => setVectorGlyphSettings((current) => ({
-                ...current,
-                scale: Number(event.target.value),
-              }))}
-            />
-            <output>{vectorGlyphSettings.scale.toFixed(1)}×</output>
-          </label>
-          {vectorGlyphSettings.enabled && (
-            <span className="viewer-vector-count" role="status">
-              {vectorGlyphSummary
-                ? `${messages.viewer.vectorGlyphCount}: ${vectorGlyphSummary.glyphCount.toLocaleString()} / ${vectorGlyphSummary.sourcePointCount.toLocaleString()}`
-                : messages.viewer.vectorGlyphEmpty}
-            </span>
-          )}
-        </div>
-      )}
-      </div>
-      {probeEnabled && probeResult && (
-        <div
-          className="probe-tooltip"
-          role="status"
-          style={{
-            left: probeResult.displayPosition[0] + 12,
-            bottom: probeResult.displayPosition[1] + 12,
-          }}
-        >
-          <button
-            className="probe-close"
-            aria-label={messages.common.close}
-            onClick={() => setProbeResult(null)}
-          >
-            ×
-          </button>
-          {probeResult.worldPosition && (
-            <div>
-              <strong>{messages.viewer.probePosition}</strong>{" "}
-              {probeResult.worldPosition.map((value) => Number(value).toPrecision(6)).join(", ")}
-            </div>
-          )}
-          <div>
-            {messages.viewer.probePoint}: {probeResult.pointId ?? "—"}
-            {" · "}{messages.viewer.probeCell}: {probeResult.cellId ?? "—"}
-          </div>
-          {probeResult.values.length ? (
-            <dl>
-              {probeResult.values.map((entry) => (
-                <div key={`${entry.association}:${entry.name}`}>
-                  <dt>{entry.association} · {entry.name}</dt>
-                  <dd>{entry.value.toPrecision(7)}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <div>{messages.viewer.probeNoScalars}</div>
-          )}
-          <div className="row">
-            <button type="button" onClick={() => copyText(probeAsText())}>
-              {messages.common.copyText}
-            </button>
-            <span className="muted">{messages.common.unitsUndefined}</span>
-          </div>
-        </div>
-      )}
-      {measurementSettings.enabled && (
-        <div className="measurement-readout" role="status">
-          {measurementResult
-            ? measurementResult.mode === "distance"
-              ? `${messages.viewer.distance}: ${measurementResult.value.toPrecision(7)}`
-              : `${messages.viewer.angle}: ${measurementResult.value.toPrecision(6)}°`
-            : measurementSettings.mode === "distance"
-              ? messages.viewer.distanceHint
-              : messages.viewer.angleHint}
-          {measurementResult && (
-            <>
-              {" "}
-              <button
-                type="button"
-                className="link-button"
-                onClick={() => copyText(
-                  measurementResult.mode === "distance"
-                    ? `${messages.viewer.distance}: ${measurementResult.value.toPrecision(7)} (${messages.common.unitsUndefined})`
-                    : `${messages.viewer.angle}: ${measurementResult.value.toPrecision(6)} deg`,
-                )}
-              >
-                {messages.common.copyText}
-              </button>
-            </>
-          )}
-        </div>
-      )}
-      {copyNotice && <div className="copy-notice" role="status">{copyNotice}</div>}
-      {!renderable && (
-        <div className="viewer-overlay">
-          {!url
-            ? emptyMessage ?? messages.viewer.chooseDataset
-            : datasetType === "Table" && !tableReady
-              ? messages.viewer.chooseDistinctColumns
-              : datasetType
-                ? `“${datasetType}” ${messages.viewer.unsupportedPrefix}`
-                : messages.viewer.chooseDataset}
-        </div>
-      )}
-      {renderable && status && <div className="viewer-overlay">{status}</div>}
-      {renderable && colorBy && colorRange && legendVisible && (
-        <div className="color-legend" aria-label={messages.viewer.colorLegend}>
-          <strong>{colorBy.association} · {colorBy.name}</strong>
-          <div className="color-legend-gradient" style={{ background: colorMapCssGradient(colorMap) }} />
-          <div className="color-legend-values">
-            <span>{colorRange[0].toPrecision(5)}</span>
-            <span>{colorRange[1].toPrecision(5)}</span>
-          </div>
-        </div>
-      )}
+      <ViewerToolbars
+        renderable={renderable}
+        planeToolAvailable={planeToolAvailable}
+        parallelProjection={cameraState?.parallel_projection ?? false}
+        onToggleProjection={onToggleProjection}
+        onCameraPreset={onCameraPreset}
+        probeEnabled={probeEnabled}
+        onToggleProbe={onToggleProbe}
+        planeSettings={planeSettings}
+        onSelectPlaneMode={onSelectPlaneMode}
+        onPlaneAxis={onPlaneAxis}
+        onPlaneFlip={onPlaneFlip}
+        onPlaneReset={onPlaneReset}
+        planeDraft={planeDraft}
+        onPlaneDraftChange={setPlaneDraft}
+        planeDraftInvalid={planeDraftInvalid}
+        onApplyPlaneDraft={applyPlaneDraft}
+        measurementSettings={measurementSettings}
+        onSelectMeasurementMode={onSelectMeasurementMode}
+        onMeasurementReset={onMeasurementReset}
+        vectorArrays={vectorArrays}
+        vectorGlyphSettings={vectorGlyphSettings}
+        onVectorGlyphSettingsChange={setVectorGlyphSettings}
+        vectorGlyphSummary={vectorGlyphSummary}
+      />
+      <ViewerOverlays
+        renderable={renderable}
+        planeToolAvailable={planeToolAvailable}
+        url={url}
+        datasetType={datasetType}
+        tableReady={tableReady}
+        emptyMessage={emptyMessage}
+        status={status}
+        probeEnabled={probeEnabled}
+        probeResult={probeResult}
+        onCloseProbe={onCloseProbe}
+        measurementSettings={measurementSettings}
+        measurementResult={measurementResult}
+        copyNotice={copyNotice}
+        onCopyText={copyText}
+        colorBy={colorBy}
+        colorRange={colorRange}
+        colorMap={colorMap}
+        legendVisible={legendVisible}
+      />
     </div>
   );
 });

@@ -109,6 +109,15 @@ def _apply_filter(simple, source, params: dict):
     elif operation == "decimate":
         result = simple.Decimate(Input=source)
         result.TargetReduction = params["target_reduction"]
+    elif operation == "warp_by_vector":
+        warp_input = source
+        warp_association = params.get("association", "POINTS")
+        if warp_association == "CELLS":
+            warp_input = simple.CellDatatoPointData(Input=source)
+            warp_association = "POINTS"
+        result = simple.WarpByVector(Input=warp_input)
+        result.Vectors = [warp_association, params["array"]]
+        result.ScaleFactor = float(params["scale_factor"])
     else:
         raise ValueError(f"unsupported filter {operation!r}")
     return result

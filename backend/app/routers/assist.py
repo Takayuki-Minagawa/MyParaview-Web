@@ -18,6 +18,7 @@ from ..schemas import (
     AssistProposalOut,
     AssistProposalRecordOut,
     JobOut,
+    validate_filter_dataset_arrays,
     validate_filter_params,
 )
 from ..services import run_dataset_operation
@@ -108,6 +109,43 @@ def _build_proposal(dataset: Dataset, raw_prompt: str) -> AssistProposalOut:
             params={"filter": "clip", "origin": origin, "normal": [0, 0, 1]},
             reason="データ境界中心のZ法線Clipを提案します。",
         )
+    vectors = [
+        array
+        for array in (dataset.arrays or [])
+        if array.get("association") in {"point", "cell"}
+        and int(array.get("num_components", 1)) == 3
+    ]
+    mentioned_vector = next(
+        (
+            array
+            for array in vectors
+            if re.search(
+                rf"(?<!\w){re.escape(str(array.get('name', '')).casefold())}(?!\w)",
+                prompt,
+            )
+        ),
+        None,
+    )
+    vector = mentioned_vector or (vectors[0] if vectors else None)
+
+    if "warp" in prompt or "ワープ" in prompt or "変位" in prompt:
+        if not vector:
+            return AssistProposalOut(
+                action="none",
+                params={},
+                reason="Warp By Vector に使用できる3成分ベクトル配列がデータセットに存在しません。",
+            )
+        return AssistProposalOut(
+            action="filter_job",
+            params={
+                "filter": "warp_by_vector",
+                "array": vector["name"],
+                "association": "CELLS" if vector["association"] == "cell" else "POINTS",
+                "scale_factor": 1.0,
+            },
+            reason="3成分ベクトル配列を倍率1.0で変形するWarp By Vectorを提案します。",
+        )
+
     scalar_operation = any(
         keyword in prompt
         for keyword in ("contour", "isosurface", "等値", "threshold", "しきい", "閾値", "color", "色")
@@ -247,6 +285,7 @@ def apply_proposal(
         raise HTTPException(410, "proposal dataset no longer exists")
     try:
         params = validate_filter_params(dict(record.params))
+        validate_filter_dataset_arrays(params, dataset.arrays)
     except ValueError as exc:
         raise HTTPException(422, f"stored proposal params invalid: {exc}") from exc
     project_id = record.project_id

@@ -108,6 +108,7 @@ export const SERVER_FILTER_NAMES = [
   "cell_to_point",
   "resample",
   "decimate",
+  "warp_by_vector",
 ] as const;
 export type ServerFilterName = (typeof SERVER_FILTER_NAMES)[number];
 
@@ -123,7 +124,13 @@ export type ServerFilterParams =
   }
   | { filter: "cell_to_point" }
   | { filter: "resample"; dimensions: [number, number, number] }
-  | { filter: "decimate"; target_reduction: number };
+  | { filter: "decimate"; target_reduction: number }
+  | {
+    filter: "warp_by_vector";
+    array: string;
+    association: "POINTS" | "CELLS";
+    scale_factor: number;
+  };
 
 export interface JobParamsByKind {
   convert: Record<string, unknown>;

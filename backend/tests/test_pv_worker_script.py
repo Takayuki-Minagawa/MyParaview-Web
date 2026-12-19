@@ -49,6 +49,12 @@ class FakeSimple:
         proxy.TargetReduction = None
         return proxy
 
+    def WarpByVector(self, *, Input):
+        proxy = Proxy("warp_by_vector", Input)
+        proxy.Vectors = None
+        proxy.ScaleFactor = None
+        return proxy
+
     def MergeBlocks(self, *, Input):
         return Proxy("merged", Input)
 
@@ -196,6 +202,39 @@ def test_new_filters_map_to_paraview_proxy_properties(
     assert result.kind == kind
     assert result.source.kind == "reader"
     assert getattr(result, property_name) == expected
+
+
+def test_warp_by_vector_maps_points_and_converts_cell_vectors():
+    point_result = pv_worker._apply_filter(
+        FakeSimple(),
+        Proxy("reader"),
+        {
+            "filter": "warp_by_vector",
+            "array": "velocity",
+            "association": "POINTS",
+            "scale_factor": 2.5,
+        },
+    )
+    assert point_result.kind == "warp_by_vector"
+    assert point_result.source.kind == "reader"
+    assert point_result.Vectors == ["POINTS", "velocity"]
+    assert point_result.ScaleFactor == 2.5
+
+    cell_result = pv_worker._apply_filter(
+        FakeSimple(),
+        Proxy("reader"),
+        {
+            "filter": "warp_by_vector",
+            "array": "cell_vel",
+            "association": "CELLS",
+            "scale_factor": -0.5,
+        },
+    )
+    assert cell_result.kind == "warp_by_vector"
+    assert cell_result.source.kind == "cell_to_point"
+    assert cell_result.source.source.kind == "reader"
+    assert cell_result.Vectors == ["POINTS", "cell_vel"]
+    assert cell_result.ScaleFactor == -0.5
 
 
 def test_metadata_omits_non_finite_bounds(monkeypatch, capsys):

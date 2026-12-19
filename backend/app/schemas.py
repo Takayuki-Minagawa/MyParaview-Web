@@ -318,9 +318,11 @@ FilterName = Literal[
     "cell_to_point",
     "resample",
     "decimate",
+    "warp_by_vector",
 ]
 JobKind = Literal["convert", "filter", "export", "render", "stats", "movie"]
 MAX_RESAMPLE_SAMPLE_COUNT = 16_777_216
+MAX_WARP_SCALE_FACTOR = 1_000_000.0
 
 
 def _integer_value(value: Any, name: str) -> int:
@@ -352,10 +354,11 @@ def validate_filter_params(params: dict[str, Any]) -> dict[str, Any]:
         "cell_to_point",
         "resample",
         "decimate",
+        "warp_by_vector",
     }:
         raise ValueError(
             "filter must be slice, clip, contour, threshold, cell_to_point, "
-            "resample, or decimate"
+            "resample, decimate, or warp_by_vector"
         )
 
     if operation == "cell_to_point":
@@ -394,6 +397,24 @@ def validate_filter_params(params: dict[str, Any]) -> dict[str, Any]:
             "target_reduction": target_reduction,
         }
 
+    if operation == "warp_by_vector":
+        if not str(params.get("array", "")).strip():
+            raise ValueError("array is required")
+        association = str(params.get("association", "POINTS")).upper()
+        if association not in {"POINTS", "CELLS"}:
+            raise ValueError("association must be POINTS or CELLS")
+        scale_factor = _finite_number(params, "scale_factor")
+        if abs(scale_factor) > MAX_WARP_SCALE_FACTOR:
+            raise ValueError(
+                f"scale_factor must be between -{MAX_WARP_SCALE_FACTOR:g} and {MAX_WARP_SCALE_FACTOR:g}"
+            )
+        return {
+            **params,
+            "filter": operation,
+            "association": association,
+            "scale_factor": scale_factor,
+        }
+
     if operation in {"slice", "clip"}:
         for name in ("origin", "normal"):
             vector = params.get(name)
@@ -427,6 +448,38 @@ def validate_filter_params(params: dict[str, Any]) -> dict[str, Any]:
         if minimum > maximum:
             raise ValueError("minimum must be less than or equal to maximum")
     return {**params, "filter": operation, "association": association}
+
+
+def validate_filter_dataset_arrays(
+    params: dict[str, Any],
+    arrays: Optional[list[dict[str, Any]]],
+) -> None:
+    """Verify array-targeting filters match ingested dataset array metadata."""
+    operation = params.get("filter")
+    if operation in {"contour", "threshold"}:
+        required_components = 1
+        message = "filter array must match an ingested scalar array and association"
+    elif operation == "warp_by_vector":
+        required_components = 3
+        message = "warp_by_vector array must match an ingested 3-component vector array and association"
+    else:
+        return
+
+    expected_association = (
+        "cell" if params.get("association") == "CELLS" else "point"
+    )
+    selected_array = next(
+        (
+            array
+            for array in (arrays or [])
+            if array.get("name") == params.get("array")
+            and array.get("association") == expected_association
+            and int(array.get("num_components", 1)) == required_components
+        ),
+        None,
+    )
+    if selected_array is None:
+        raise ValueError(message)
 
 
 def _integer_param(params: dict[str, Any], name: str, default: int) -> int:

@@ -67,3 +67,28 @@ def test_assistant_proposes_but_never_executes(client, data_dir):
     ).json()
     assert unknown_range["action"] == "none"
     assert "range" in unknown_range["reason"]
+
+    warp = client.post(
+        "/assist/proposals",
+        json={"dataset_id": dataset["id"], "prompt": "velocity でワープ表示したい"},
+    ).json()
+    assert warp["action"] == "filter_job"
+    assert warp["params"] == {
+        "filter": "warp_by_vector",
+        "array": "velocity",
+        "association": "POINTS",
+        "scale_factor": 1.0,
+    }
+
+    with SessionLocal() as db:
+        stored = db.get(Dataset, dataset["id"])
+        assert stored is not None
+        stored.arrays = [a for a in (stored.arrays or []) if int(a.get("num_components", 1)) != 3]
+        db.add(stored)
+        db.commit()
+    no_vector_warp = client.post(
+        "/assist/proposals",
+        json={"dataset_id": dataset["id"], "prompt": "warp by vector"},
+    ).json()
+    assert no_vector_warp["action"] == "none"
+    assert "3成分" in no_vector_warp["reason"]

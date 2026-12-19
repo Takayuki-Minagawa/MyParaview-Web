@@ -18,7 +18,7 @@ from ..db import SessionLocal, get_db
 from ..jobs import JobQueueUnavailable, manager
 from ..models import Dataset, Job
 from ..project_locks import locked_project
-from ..schemas import JobCreate, JobOut
+from ..schemas import JobCreate, JobOut, validate_filter_dataset_arrays
 from ..services import run_dataset_operation, run_movie_export, run_stats_operation
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
@@ -69,25 +69,11 @@ def create_job(
             raise HTTPException(404, "target dataset not found")
         if dataset.project_id != payload.project_id:
             raise HTTPException(422, "target dataset belongs to a different project")
-        if payload.kind == "filter" and payload.params.get("filter") in {"contour", "threshold"}:
-            expected_association = (
-                "cell" if payload.params.get("association") == "CELLS" else "point"
-            )
-            selected_array = next(
-                (
-                    array
-                    for array in (dataset.arrays or [])
-                    if array.get("name") == payload.params.get("array")
-                    and array.get("association") == expected_association
-                    and int(array.get("num_components", 1)) == 1
-                ),
-                None,
-            )
-            if selected_array is None:
-                raise HTTPException(
-                    422,
-                    "filter array must match an ingested scalar array and association",
-                )
+        if payload.kind == "filter":
+            try:
+                validate_filter_dataset_arrays(payload.params, dataset.arrays)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
         job = Job(
             project_id=payload.project_id,
             kind=payload.kind,

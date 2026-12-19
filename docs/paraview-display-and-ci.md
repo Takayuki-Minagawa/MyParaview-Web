@@ -17,9 +17,10 @@ Contour/Thresholdなど7種類のフィルタがあり、同名機能を重複�
 | 平行投影 / 透視投影 | 実装 | カメラツールバーにトグルを追加。注視点での大きさを保ち、比較ビューの同期にも含める |
 | 単色・エッジ色・点サイズ・線幅 | 実装 | vtk.jsのactor propertyへ接続。スカラー着色中は単色編集を無効化 |
 | 上記設定の保存・復元・Undo/Redo | 実装 | 表示履歴・PipelineのAPI保存・比較ビューへ接続。既存schema_version=1を読み込み可能 |
-| ベクトル成分選択（X/Y/Z/Magnitude） | 次候補 | 現状は着色のMagnitude固定。UIだけでなくrange、凡例、VTI、保存形式の整合が必要 |
-| Spreadsheet View / Plot Over Line | 次候補 | Probeに加え、配列全体や線上サンプリングを確認できる。表面データと体積補間の区別が必要 |
-| Calculator / Warp By Vector | 次候補 | workerフィルタ・入力検証・Pipeline連鎖までの実装が必要 |
+| ベクトル成分選択（X/Y/Z/Magnitude）・反転・対数スケール | 実装済み（2026-12-19） | 多成分配列の成分選択、反転カラーマップ、正レンジでの対数スケール、凡例・PNG・比較ビュー・ViewState保存復元・Undo/Redo対応 |
+| Spreadsheet View（データインスペクタ）・境界ボックス Outline | 実装済み（2026-12-19） | 遅延ページング表・列ソート・ID移動・CSV出力（外表面と体積セルの明示区別付き）、背景適応コントラストの3D境界ボックス表示 |
+| Warp By Vector（サーバフィルタ） | 実装済み（2026-12-19） | `pv_worker`・Pydantic/配列メタデータ検証・Pipeline連鎖・Assistant提案・UI対応。Calculatorは次候補 |
+| Plot Over Line / Calculator | 次候補 | 線上サンプリング・式評価フィルタの追加候補 |
 | ブラウザ単独ファイル読込 | 実装済み（2026-10-15） | ブラウザ表示モード。ローカルファイル・内蔵サンプルをAPIなしで表示 |
 
 今回の表示機能はブラウザのvtk.js描画が対象。別サービスのtrame UIやpvpythonの

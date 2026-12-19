@@ -244,7 +244,7 @@ client.open_view(project_id="...", dataset_id="...")
 
 ## 安全な操作アシスタント
 
-`POST /assist/proposals`はdataset metadataからSlice/Clip/Contour/Threshold/着色の
+`POST /assist/proposals`はdataset metadataからSlice/Clip/Contour/Threshold/Warp By Vector/着色の
 変更案を返すだけで、JobやArtifactを生成しません。UIはJSON差分を表示し、現在dataset・prompt・
 request世代の一致を再確認してから、利用者の明示操作で適用します。
 

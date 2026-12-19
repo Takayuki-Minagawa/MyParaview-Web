@@ -141,6 +141,22 @@ def test_movie_defaults_keep_legacy_zip_and_strip_client_executable():
             "array is required",
         ),
         (
+            {"filter": "warp_by_vector", "array": None, "scale_factor": 1.0},
+            "array is required",
+        ),
+        (
+            {"filter": "warp_by_vector", "array": 123, "scale_factor": 1.0},
+            "array is required",
+        ),
+        (
+            {"filter": "contour", "array": None, "value": 1.0},
+            "array is required",
+        ),
+        (
+            {"filter": "warp_by_vector", "array": "velocity", "association": 123, "scale_factor": 1.0},
+            "association must be POINTS or CELLS",
+        ),
+        (
             {"filter": "warp_by_vector", "array": "velocity", "association": "FIELD", "scale_factor": 1.0},
             "association must be POINTS or CELLS",
         ),
@@ -259,3 +275,33 @@ def test_warp_by_vector_validates_vector_array_metadata(client, data_dir):
     )
     assert good_vector.status_code == 202
     assert good_vector.json()["params"]["filter"] == "warp_by_vector"
+
+    # Malformed num_components: None in stored metadata must not cause HTTP 500.
+    from app.db import SessionLocal
+    from app.models import Dataset
+
+    with SessionLocal() as db:
+        stored = db.get(Dataset, dataset["id"])
+        assert stored is not None
+        stored.arrays = [
+            {"name": "corrupt", "association": "point", "num_components": None},
+            {"name": "boolcomp", "association": "point", "num_components": True},
+        ]
+        db.add(stored)
+        db.commit()
+
+    malformed = client.post(
+        "/jobs",
+        json={
+            "project_id": project["id"],
+            "kind": "filter",
+            "target_id": dataset["id"],
+            "params": {
+                "filter": "warp_by_vector",
+                "array": "corrupt",
+                "association": "POINTS",
+                "scale_factor": 1.0,
+            },
+        },
+    )
+    assert malformed.status_code == 422

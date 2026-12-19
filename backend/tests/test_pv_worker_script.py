@@ -232,9 +232,19 @@ def test_warp_by_vector_maps_points_and_converts_cell_vectors():
     )
     assert cell_result.kind == "warp_by_vector"
     assert cell_result.source.kind == "cell_to_point"
+    assert cell_result.source.ProcessAllArrays == 1
     assert cell_result.source.source.kind == "reader"
     assert cell_result.Vectors == ["POINTS", "cell_vel"]
     assert cell_result.ScaleFactor == -0.5
+
+    for bad_params in (
+        {"filter": "warp_by_vector", "array": None, "scale_factor": 1.0},
+        {"filter": "warp_by_vector", "array": "velocity", "association": "FIELD", "scale_factor": 1.0},
+        {"filter": "warp_by_vector", "array": "velocity", "scale_factor": True},
+        {"filter": "warp_by_vector", "array": "velocity", "scale_factor": float("nan")},
+    ):
+        with pytest.raises(ValueError):
+            pv_worker._apply_filter(FakeSimple(), Proxy("reader"), bad_params)
 
 
 def test_metadata_omits_non_finite_bounds(monkeypatch, capsys):

@@ -110,14 +110,31 @@ def _apply_filter(simple, source, params: dict):
         result = simple.Decimate(Input=source)
         result.TargetReduction = params["target_reduction"]
     elif operation == "warp_by_vector":
+        array_name = params.get("array")
+        if not isinstance(array_name, str) or not array_name.strip():
+            raise ValueError("warp_by_vector requires a non-empty array name")
+        raw_association = params.get("association", "POINTS")
+        if not isinstance(raw_association, str):
+            raise ValueError("warp_by_vector association must be POINTS or CELLS")
+        warp_association = raw_association.upper()
+        if warp_association not in {"POINTS", "CELLS"}:
+            raise ValueError("warp_by_vector association must be POINTS or CELLS")
+        raw_scale = params.get("scale_factor")
+        if (
+            isinstance(raw_scale, bool)
+            or not isinstance(raw_scale, (int, float))
+            or not math.isfinite(float(raw_scale))
+            or abs(float(raw_scale)) > 1_000_000.0
+        ):
+            raise ValueError("warp_by_vector scale_factor must be a finite number in [-1e6, 1e6]")
         warp_input = source
-        warp_association = params.get("association", "POINTS")
         if warp_association == "CELLS":
             warp_input = simple.CellDatatoPointData(Input=source)
+            warp_input.ProcessAllArrays = 1
             warp_association = "POINTS"
         result = simple.WarpByVector(Input=warp_input)
-        result.Vectors = [warp_association, params["array"]]
-        result.ScaleFactor = float(params["scale_factor"])
+        result.Vectors = [warp_association, array_name]
+        result.ScaleFactor = float(raw_scale)
     else:
         raise ValueError(f"unsupported filter {operation!r}")
     return result

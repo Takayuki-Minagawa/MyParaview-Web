@@ -17,6 +17,7 @@ from ..schemas import (
     PipelineOut,
     PipelineUpdate,
     ViewState,
+    validate_filter_chain_dataset_arrays,
     validate_filter_params,
 )
 from ..services import load_pipeline_chain, run_pipeline_execution
@@ -158,6 +159,7 @@ def run_pipeline(
             raise HTTPException(422, "pipeline reader dataset is unavailable")
         try:
             filters = [validate_filter_params(dict(node.params)) for node in chain]
+            validate_filter_chain_dataset_arrays(filters, dataset.arrays)
         except ValueError as exc:
             raise HTTPException(422, f"pipeline node params invalid: {exc}") from exc
         job = Job(

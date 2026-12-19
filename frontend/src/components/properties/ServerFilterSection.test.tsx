@@ -208,4 +208,70 @@ describe("ServerFilterSection", () => {
       screen.getByRole("button", { name: messages.properties.runFilter }) as HTMLButtonElement
     ).disabled).toBe(true);
   });
+
+  it("supports cell vectors with colons, negative scale, empty validation, and dataset switch reset", async () => {
+    const user = userEvent.setup();
+    const onRunFilter = vi.fn();
+    const first = dataset({
+      id: "d1",
+      arrays: [
+        { name: "velocity", association: "point", num_components: 3 },
+        { name: "flow:vel", association: "cell", num_components: 3 },
+      ],
+    });
+    const { rerender } = render(
+      <MessagesProvider language="en">
+        <ServerFilterSection
+          dataset={first}
+          sliceAxis="Z"
+          filterPending={false}
+          serverFilterAvailable={true}
+          onRunFilter={onRunFilter}
+        />
+      </MessagesProvider>,
+    );
+
+    await selectFilter(user, "warp_by_vector");
+    await user.selectOptions(screen.getByLabelText(messages.properties.array), "cell:flow:vel");
+    const scale = screen.getByLabelText(messages.properties.warpScaleFactor);
+    await user.clear(scale);
+    expect((
+      screen.getByRole("button", { name: messages.properties.runFilter }) as HTMLButtonElement
+    ).disabled).toBe(true);
+
+    await user.type(scale, "-0.25");
+    // Same dataset re-rendering with new arrays reference must preserve selected vector array.
+    rerender(
+      <MessagesProvider language="en">
+        <ServerFilterSection
+          dataset={{ ...first, arrays: [...(first.arrays ?? [])] }}
+          sliceAxis="Z"
+          filterPending={false}
+          serverFilterAvailable={true}
+          onRunFilter={onRunFilter}
+        />
+      </MessagesProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: messages.properties.runFilter }));
+    expect(onRunFilter).toHaveBeenCalledWith({
+      filter: "warp_by_vector",
+      array: "flow:vel",
+      association: "CELLS",
+      scale_factor: -0.25,
+    });
+
+    // Switching to a different dataset resets scale_factor back to "1".
+    rerender(
+      <MessagesProvider language="en">
+        <ServerFilterSection
+          dataset={dataset({ id: "d2" })}
+          sliceAxis="Z"
+          filterPending={false}
+          serverFilterAvailable={true}
+          onRunFilter={onRunFilter}
+        />
+      </MessagesProvider>,
+    );
+    expect((screen.getByLabelText(messages.properties.warpScaleFactor) as HTMLInputElement).value).toBe("1");
+  });
 });

@@ -18,6 +18,7 @@ from ..schemas import (
     AssistProposalOut,
     AssistProposalRecordOut,
     JobOut,
+    array_num_components,
     validate_filter_dataset_arrays,
     validate_filter_params,
 )
@@ -28,18 +29,25 @@ router = APIRouter(prefix="/assist", tags=["assistant"])
 
 def _build_proposal(dataset: Dataset, raw_prompt: str) -> AssistProposalOut:
     prompt = raw_prompt.casefold()
-    scalars = [
+    valid_arrays = [
         array
         for array in (dataset.arrays or [])
+        if isinstance(array, dict)
+        and isinstance(array.get("name"), str)
+        and array["name"].strip()
+    ]
+    scalars = [
+        array
+        for array in valid_arrays
         if array.get("association") in {"point", "cell"}
-        and int(array.get("num_components", 1)) == 1
+        and array_num_components(array) == 1
     ]
     mentioned_scalar = next(
         (
             array
             for array in scalars
             if re.search(
-                rf"(?<!\w){re.escape(str(array.get('name', '')).casefold())}(?!\w)",
+                rf"(?<!\w){re.escape(array['name'].casefold())}(?!\w)",
                 prompt,
             )
         ),
@@ -109,26 +117,70 @@ def _build_proposal(dataset: Dataset, raw_prompt: str) -> AssistProposalOut:
             params={"filter": "clip", "origin": origin, "normal": [0, 0, 1]},
             reason="データ境界中心のZ法線Clipを提案します。",
         )
+
+    scalar_operation = any(
+        keyword in prompt
+        for keyword in ("contour", "isosurface", "等値", "threshold", "しきい", "閾値", "color", "色")
+    )
     vectors = [
         array
-        for array in (dataset.arrays or [])
+        for array in valid_arrays
         if array.get("association") in {"point", "cell"}
-        and int(array.get("num_components", 1)) == 3
+        and array_num_components(array) == 3
     ]
     mentioned_vector = next(
         (
             array
             for array in vectors
             if re.search(
-                rf"(?<!\w){re.escape(str(array.get('name', '')).casefold())}(?!\w)",
+                rf"(?<!\w){re.escape(array['name'].casefold())}(?!\w)",
                 prompt,
             )
         ),
         None,
     )
-    vector = mentioned_vector or (vectors[0] if vectors else None)
-
-    if "warp" in prompt or "ワープ" in prompt or "変位" in prompt:
+    warp_requested = (
+        "warp" in prompt
+        or "ワープ" in prompt
+        or ("変位" in prompt and not scalar_operation)
+    )
+    if warp_requested:
+        mentioned_non_vector = next(
+            (
+                array["name"]
+                for array in valid_arrays
+                if array_num_components(array) != 3
+                and re.search(
+                    rf"(?<!\w){re.escape(array['name'].casefold())}(?!\w)",
+                    prompt,
+                )
+            ),
+            None,
+        )
+        explicit_warp_name = (
+            re.search(r"(?P<name>[\w.-]+)\s+warp\b", prompt)
+            or re.search(r"warp\s+(?:(?:by|using|with)\s+)?(?P<name>[\w.-]+)", prompt)
+            or re.search(r"(?P<name>[\w.-]+)\s*(?:を|で|の)?\s*(?:ワープ|変位)", prompt)
+            or re.search(r"(?:ワープ|変位)\s*(?:を|で|の)?\s*(?P<name>[a-z_][\w.-]*)", prompt)
+        )
+        unknown_vector = None
+        if mentioned_vector is None:
+            if mentioned_non_vector is not None:
+                unknown_vector = mentioned_non_vector
+            elif explicit_warp_name is not None:
+                candidate = explicit_warp_name.group("name")
+                if candidate not in {
+                    "a", "an", "the", "make", "create", "show", "add", "at",
+                    "by", "with", "using", "vector", "vectors", "表示",
+                }:
+                    unknown_vector = candidate
+        if unknown_vector is not None:
+            return AssistProposalOut(
+                action="none",
+                params={},
+                reason=f"配列 {unknown_vector!r} はWarp By Vectorに使用できる3成分ベクトル配列ではありません。",
+            )
+        vector = mentioned_vector or (vectors[0] if vectors else None)
         if not vector:
             return AssistProposalOut(
                 action="none",
@@ -145,11 +197,6 @@ def _build_proposal(dataset: Dataset, raw_prompt: str) -> AssistProposalOut:
             },
             reason="3成分ベクトル配列を倍率1.0で変形するWarp By Vectorを提案します。",
         )
-
-    scalar_operation = any(
-        keyword in prompt
-        for keyword in ("contour", "isosurface", "等値", "threshold", "しきい", "閾値", "color", "色")
-    )
     if scalar_operation and unknown_scalar:
         return AssistProposalOut(
             action="none",
@@ -206,7 +253,7 @@ def _build_proposal(dataset: Dataset, raw_prompt: str) -> AssistProposalOut:
     return AssistProposalOut(
         action="none",
         params={},
-        reason="実行可能な安全な提案を特定できません。Slice、Clip、Contour、Threshold、着色を指定してください。",
+        reason="実行可能な安全な提案を特定できません。Slice、Clip、Contour、Threshold、Warp By Vector、着色を指定してください。",
     )
 
 

@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import {
   SERVER_FILTER_NAMES,
   type Dataset,
@@ -39,28 +39,46 @@ export const ServerFilterSection = memo(function ServerFilterSection({
   const [targetReduction, setTargetReduction] = useState("0.5");
   const [warpScaleFactor, setWarpScaleFactor] = useState("1");
 
+  const previousDatasetIdRef = useRef<string | null>(null);
+
   useEffect(() => {
-    const scalar = (dataset.arrays ?? []).find(
+    const datasetChanged = previousDatasetIdRef.current !== dataset.id;
+    previousDatasetIdRef.current = dataset.id;
+
+    const scalars = (dataset.arrays ?? []).filter(
       (array) =>
         (array.association === "point" || array.association === "cell") &&
         array.num_components === 1,
     );
-    if (scalar) setFilterArray(`${scalar.association}:${scalar.name}`);
-    else setFilterArray("");
-    const vector = (dataset.arrays ?? []).find(
+    const vectors = (dataset.arrays ?? []).filter(
       (array) =>
         (array.association === "point" || array.association === "cell") &&
         array.num_components === 3,
     );
-    if (vector) setVectorArray(`${vector.association}:${vector.name}`);
-    else setVectorArray("");
-    const range = scalar?.value_range;
-    if (range) {
-      setFilterMinimum(String(range[0]));
-      setFilterMaximum(String(range[1]));
-    } else {
-      setFilterMinimum("0");
-      setFilterMaximum("1");
+    const scalar = scalars[0];
+    const vector = vectors[0];
+    setFilterArray((current) => {
+      if (!datasetChanged && scalars.some((a) => `${a.association}:${a.name}` === current)) {
+        return current;
+      }
+      return scalar ? `${scalar.association}:${scalar.name}` : "";
+    });
+    setVectorArray((current) => {
+      if (!datasetChanged && vectors.some((a) => `${a.association}:${a.name}` === current)) {
+        return current;
+      }
+      return vector ? `${vector.association}:${vector.name}` : "";
+    });
+    if (datasetChanged) {
+      setWarpScaleFactor("1");
+      const range = scalar?.value_range;
+      if (range) {
+        setFilterMinimum(String(range[0]));
+        setFilterMaximum(String(range[1]));
+      } else {
+        setFilterMinimum("0");
+        setFilterMaximum("1");
+      }
     }
   }, [dataset.id, dataset.arrays]);
 
@@ -281,6 +299,8 @@ export const ServerFilterSection = memo(function ServerFilterSection({
               {messages.properties.warpScaleFactor}
               <input
                 type="number"
+                min={-MAX_WARP_SCALE_FACTOR}
+                max={MAX_WARP_SCALE_FACTOR}
                 step="any"
                 aria-invalid={!warpScaleValid}
                 aria-describedby={!warpScaleValid ? "warp-scale-error" : undefined}

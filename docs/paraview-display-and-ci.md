@@ -1,12 +1,12 @@
 # ParaViewとの機能比較・表示機能追加とCI分離
 
-確認日: 2026-09-06（CI運用更新: 2026-10-04）
+確認日: 2026-09-06（CI運用更新: 2026-10-04 / 追加機能更新: 2026-12-19）
 
 ## コード確認結果と候補
 
-既存のvtk.jsビューアはVTP/VTU/VTS/VTR/VTI/CSV/PVD、断面・クリップ、Probe、
-距離・角度計測、ベクトルGlyph、比較表示まで対応している。ParaView worker側にも
-Contour/Thresholdなど7種類のフィルタがあり、同名機能を重複追加する必要はない。
+2026-09-06時点のベースライン確認では、既存のvtk.jsビューアがVTP/VTU/VTS/VTR/VTI/CSV/PVD、断面・クリップ、Probe、
+距離・角度計測、ベクトルGlyph、比較表示まで対応し、ParaView worker側にも
+Contour/Thresholdなど7種類のフィルタ（現在はWarp By Vector追加により8種類）があった。同名機能を重複追加しない方針で候補を整理した。
 
 [ParaView公式の表示ガイド](https://docs.paraview.org/en/latest/UsersGuide/displayingData.html)
 と、`VtkViewer`・`camera.ts`・表示状態管理・API検証を照合し、次の順で候補を整理した。
@@ -110,7 +110,7 @@ python3 -m http.server 8080 --directory /tmp/pvweb-release
 # http://localhost:8080/MyParaview-Web/
 ```
 
-## 今回の検証結果
+## 2026-09-06時点のベースライン検証結果
 
 - Python 3.11 / 3.13: backend各365件成功。3.13のbranch coverage込み総合80%以上。
 - Frontend: 233件成功、TypeScript・ESLint・production build成功。

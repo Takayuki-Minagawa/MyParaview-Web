@@ -398,9 +398,13 @@ def validate_filter_params(params: dict[str, Any]) -> dict[str, Any]:
         }
 
     if operation == "warp_by_vector":
-        if not str(params.get("array", "")).strip():
+        array_name = params.get("array")
+        if not isinstance(array_name, str) or not array_name.strip():
             raise ValueError("array is required")
-        association = str(params.get("association", "POINTS")).upper()
+        raw_association = params.get("association", "POINTS")
+        if not isinstance(raw_association, str):
+            raise ValueError("association must be POINTS or CELLS")
+        association = raw_association.upper()
         if association not in {"POINTS", "CELLS"}:
             raise ValueError("association must be POINTS or CELLS")
         scale_factor = _finite_number(params, "scale_factor")
@@ -411,6 +415,7 @@ def validate_filter_params(params: dict[str, Any]) -> dict[str, Any]:
         return {
             **params,
             "filter": operation,
+            "array": array_name,
             "association": association,
             "scale_factor": scale_factor,
         }
@@ -435,9 +440,13 @@ def validate_filter_params(params: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("normal must be non-zero")
         return {**params, "filter": operation}
 
-    if not str(params.get("array", "")).strip():
+    array_name = params.get("array")
+    if not isinstance(array_name, str) or not array_name.strip():
         raise ValueError("array is required")
-    association = str(params.get("association", "POINTS")).upper()
+    raw_association = params.get("association", "POINTS")
+    if not isinstance(raw_association, str):
+        raise ValueError("association must be POINTS or CELLS")
+    association = raw_association.upper()
     if association not in {"POINTS", "CELLS"}:
         raise ValueError("association must be POINTS or CELLS")
     if operation == "contour":
@@ -447,7 +456,17 @@ def validate_filter_params(params: dict[str, Any]) -> dict[str, Any]:
         maximum = _finite_number(params, "maximum")
         if minimum > maximum:
             raise ValueError("minimum must be less than or equal to maximum")
-    return {**params, "filter": operation, "association": association}
+    return {**params, "filter": operation, "array": array_name, "association": association}
+
+
+def array_num_components(array: dict[str, Any]) -> Optional[int]:
+    """Return a positive integer component count, or None for malformed metadata."""
+    if "num_components" not in array:
+        return 1
+    raw = array.get("num_components")
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw <= 0:
+        return None
+    return raw
 
 
 def validate_filter_dataset_arrays(
@@ -472,14 +491,40 @@ def validate_filter_dataset_arrays(
         (
             array
             for array in (arrays or [])
-            if array.get("name") == params.get("array")
+            if isinstance(array, dict)
+            and array.get("name") == params.get("array")
             and array.get("association") == expected_association
-            and int(array.get("num_components", 1)) == required_components
+            and array_num_components(array) == required_components
         ),
         None,
     )
     if selected_array is None:
         raise ValueError(message)
+
+
+def validate_filter_chain_dataset_arrays(
+    filters: list[dict[str, Any]],
+    arrays: Optional[list[dict[str, Any]]],
+) -> None:
+    """Validate an ordered pipeline filter chain against ingested dataset arrays.
+
+    Accounts for ``cell_to_point`` and ``resample`` promoting existing cell
+    arrays into point arrays for downstream filters.
+    """
+    if arrays is None:
+        return
+    available: list[dict[str, Any]] = [
+        dict(array) for array in arrays if isinstance(array, dict)
+    ]
+    for step in filters:
+        validate_filter_dataset_arrays(step, available)
+        if step.get("filter") in {"cell_to_point", "resample"}:
+            promoted = [
+                {**array, "association": "point"}
+                for array in available
+                if array.get("association") == "cell"
+            ]
+            available.extend(promoted)
 
 
 def _integer_param(params: dict[str, Any], name: str, default: int) -> int:

@@ -80,10 +80,40 @@ def test_assistant_proposes_but_never_executes(client, data_dir):
         "scale_factor": 1.0,
     }
 
+    generic_warp = client.post(
+        "/assist/proposals",
+        json={"dataset_id": dataset["id"], "prompt": "warp by vector"},
+    ).json()
+    assert generic_warp["action"] == "filter_job"
+    assert generic_warp["params"]["array"] == "velocity"
+
+    for bad_warp_prompt in (
+        "displacement warp",
+        "warp by displacement",
+        "pressure でワープ",
+        "temperature でワープ",
+    ):
+        bad_warp = client.post(
+            "/assist/proposals",
+            json={"dataset_id": dataset["id"], "prompt": bad_warp_prompt},
+        ).json()
+        assert bad_warp["action"] == "none", bad_warp_prompt
+
+    # Scalar keyword takes precedence over generic "変位" substring.
+    color_prompt = client.post(
+        "/assist/proposals",
+        json={"dataset_id": dataset["id"], "prompt": "temperature を変位で色付け"},
+    ).json()
+    assert color_prompt["action"] == "view_change"
+
     with SessionLocal() as db:
         stored = db.get(Dataset, dataset["id"])
         assert stored is not None
-        stored.arrays = [a for a in (stored.arrays or []) if int(a.get("num_components", 1)) != 3]
+        stored.arrays = [
+            *[a for a in (stored.arrays or []) if a.get("num_components") != 3],
+            {"name": "corrupt", "association": "point", "num_components": None},
+            {"name": "", "association": "point", "num_components": 3},
+        ]
         db.add(stored)
         db.commit()
     no_vector_warp = client.post(

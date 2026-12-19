@@ -178,6 +178,7 @@ export interface ViewState {
   custom_color_map?: CustomColorMapDefinition;
   color_map_inverted?: boolean;
   log_scale?: boolean;
+  outline_visible?: boolean;
   legend_visible: boolean;
   camera: CameraState | null;
   table_coordinates?: TableCoordinates | null;

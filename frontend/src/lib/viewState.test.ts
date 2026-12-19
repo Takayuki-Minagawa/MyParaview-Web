@@ -221,6 +221,7 @@ describe("ParaView display state validation", () => {
       color_by: { name: "velocity", association: "point" as const, component: 2 },
       color_map_inverted: true,
       log_scale: true,
+      outline_visible: true,
     };
     expect(parseViewState(rich)).toEqual(rich);
     expect(parseViewState({ ...VALID, color_by: { name: "v", association: "point", component: -2 } })).toBeNull();
@@ -228,5 +229,6 @@ describe("ParaView display state validation", () => {
     expect(parseViewState({ ...VALID, color_by: { name: "", association: "point" } })).toBeNull();
     expect(parseViewState({ ...VALID, color_map_inverted: "yes" })).toBeNull();
     expect(parseViewState({ ...VALID, log_scale: 1 })).toBeNull();
+    expect(parseViewState({ ...VALID, outline_visible: "yes" })).toBeNull();
   });
 });

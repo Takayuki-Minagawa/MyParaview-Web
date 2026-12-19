@@ -56,6 +56,9 @@ export function parseViewState(value: unknown): ViewState | null {
   if (state.log_scale !== undefined && typeof state.log_scale !== "boolean") {
     return null;
   }
+  if (state.outline_visible !== undefined && typeof state.outline_visible !== "boolean") {
+    return null;
+  }
 
   let displayStyle: DisplayStyle | undefined;
   if (state.display_style !== undefined) {
@@ -211,6 +214,9 @@ export function parseViewState(value: unknown): ViewState | null {
       : {}),
     ...(state.log_scale !== undefined
       ? { log_scale: state.log_scale }
+      : {}),
+    ...(state.outline_visible !== undefined
+      ? { outline_visible: state.outline_visible }
       : {}),
     legend_visible: state.legend_visible,
     camera,

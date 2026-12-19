@@ -45,6 +45,7 @@ export function usePipelineActions({
       ...(customColorMap ? { custom_color_map: customColorMap } : {}),
       color_map_inverted: display.colorMapInverted,
       log_scale: display.logScale,
+      outline_visible: display.outlineVisible,
       legend_visible: display.legendVisible,
       camera: display.cameraState,
       table_coordinates: display.tableCoordinates,

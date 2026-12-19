@@ -95,3 +95,49 @@ for (const scenario of CASES) {
     await expect(page.locator(".error-banner")).toHaveCount(0);
   });
 }
+
+test("bounding box outline and spreadsheet data inspector work on VTU", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto("/");
+  const projectName = `inspector-${Date.now()}`;
+  await page.getByPlaceholder("New project name").fill(projectName);
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByLabel("Upload a single file").setInputFiles(CASES[1].fixture);
+  await expect(
+    page.locator(".dataset-select-button").filter({ hasText: CASES[1].filename }).getByText("Ready"),
+  ).toBeVisible({ timeout: 20_000 });
+
+  const canvas = page.locator(".viewer-canvas canvas");
+  await expect(canvas).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Loading…", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Iso", exact: true }).click();
+
+  const beforeOutline = await canvas.screenshot();
+  const outlineCheckbox = page.getByLabel("Show bounding box outline");
+  await outlineCheckbox.check();
+  await expect.poll(async () => !(await canvas.screenshot()).equals(beforeOutline)).toBe(true);
+
+  // Undo/Redo tracks outline visibility
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(outlineCheckbox).not.toBeChecked();
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect(outlineCheckbox).toBeChecked();
+
+  // Open Spreadsheet Data Inspector
+  const spreadsheetBtn = page.getByRole("button", { name: "Spreadsheet", exact: true });
+  await spreadsheetBtn.click();
+  await expect(spreadsheetBtn).toHaveAttribute("aria-pressed", "true");
+  const drawer = page.getByRole("region", { name: "Data Inspector (Spreadsheet)" });
+  await expect(drawer).toBeVisible();
+  await expect(drawer).toContainText("exterior surface");
+
+  // Sort by temperature and switch to Cells
+  await drawer.getByRole("button", { name: "temperature" }).click();
+  await expect(drawer.locator("th[aria-sort='ascending']")).toHaveCount(1);
+  await drawer.getByRole("button", { name: /Cells \(/ }).click();
+  await expect(drawer).toContainText("region");
+
+  await drawer.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(page.locator(".error-banner")).toHaveCount(0);
+});

@@ -21,6 +21,9 @@ export interface ViewerToolbarsProps {
   parallelProjection: boolean;
   onToggleProjection: () => void;
   onCameraPreset: (preset: CameraPreset) => void;
+  dataInspectorAvailable?: boolean;
+  dataInspectorOpen?: boolean;
+  onToggleDataInspector?: () => void;
   probeEnabled: boolean;
   onToggleProbe: () => void;
   planeSettings: ClientPlaneSettings;
@@ -56,6 +59,9 @@ export const ViewerToolbars = memo(function ViewerToolbars({
   parallelProjection,
   onToggleProjection,
   onCameraPreset,
+  dataInspectorAvailable = false,
+  dataInspectorOpen = false,
+  onToggleDataInspector,
   probeEnabled,
   onToggleProbe,
   planeSettings,
@@ -98,6 +104,15 @@ export const ViewerToolbars = memo(function ViewerToolbars({
               {messages.viewer[preset]}
             </button>
           ))}
+          {dataInspectorAvailable && onToggleDataInspector && (
+            <button
+              type="button"
+              aria-pressed={dataInspectorOpen}
+              onClick={onToggleDataInspector}
+            >
+              {messages.viewer.spreadsheetToggle}
+            </button>
+          )}
         </div>
       )}
       {planeToolAvailable && (

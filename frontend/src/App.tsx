@@ -850,6 +850,7 @@ function AppBody({
                   logScale: display.logScale,
                   legendVisible: display.legendVisible,
                   axesVisible: display.axesVisible,
+                  outlineVisible: display.outlineVisible,
                   tableCoordinates: display.tableCoordinates,
                   imageMode: display.imageMode,
                   sliceAxis: display.sliceAxis,

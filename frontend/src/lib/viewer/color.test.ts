@@ -1,22 +1,32 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { sampleColorMap } from "../colormap";
 import {
+  applyGeometryColor,
   arrayRange,
   canUseLogScale,
   createLut,
+  logScaleMidpoint,
   resolvedScalarComponent,
   sameScalarSelection,
   scalarComponentLabel,
 } from "./color";
-import type { VtkDataSet } from "./vtkTypes";
+import type { Scene, VtkDataSet } from "./vtkTypes";
 
 describe("color mapping helpers", () => {
-  it("validates strictly positive ranges for logarithmic scale", () => {
+  it("validates strictly positive ranges and computes overflow-safe log midpoints", () => {
     expect(canUseLogScale([0.01, 100])).toBe(true);
     expect(canUseLogScale([0, 10])).toBe(false);
     expect(canUseLogScale([-1, 10])).toBe(false);
     expect(canUseLogScale([5, 5])).toBe(false);
     expect(canUseLogScale(null)).toBe(false);
+
+    expect(logScaleMidpoint([1, 100])).toBeCloseTo(10, 6);
+    const largeMid = logScaleMidpoint([1e200, 1e300]);
+    expect(Number.isFinite(largeMid)).toBe(true);
+    expect(Math.log10(largeMid)).toBeCloseTo(250, 6);
+    const tinyMid = logScaleMidpoint([1e-300, 1e-200]);
+    expect(tinyMid).toBeGreaterThan(0);
+    expect(Math.log10(tinyMid)).toBeCloseTo(-250, 6);
   });
 
   it("resolves vector components and labels cleanly", () => {
@@ -45,7 +55,7 @@ describe("color mapping helpers", () => {
     )).toBe(false);
   });
 
-  it("configures LUT vector mode, inversion, and logarithmic mapping accurately", () => {
+  it("configures LUT vector mode, inversion, log mapping, and linear fallbacks", () => {
     const compLut = createLut([0, 10], "cool-to-warm", { vectorComponent: 1, inverted: true });
     expect(compLut.getVectorComponent()).toBe(1);
     const lowRgb: number[] = [];
@@ -62,9 +72,25 @@ describe("color mapping helpers", () => {
     expect(midRgb[0]).toBeCloseTo(expectedMid[0], 2);
     expect(midRgb[1]).toBeCloseTo(expectedMid[1], 2);
     expect(midRgb[2]).toBeCloseTo(expectedMid[2], 2);
+
+    const invertedLogLut = createLut([1, 100], "cool-to-warm", { logScale: true, inverted: true });
+    const invLow: number[] = [];
+    invertedLogLut.getColor(1, invLow);
+    expect(invLow[0]).toBeGreaterThan(invLow[2]);
+
+    // Non-positive and constant ranges fall back cleanly to linear LUTs.
+    const nonPositiveLog = createLut([0, 10], "grayscale", { logScale: true });
+    const linearMid: number[] = [];
+    nonPositiveLog.getColor(5, linearMid);
+    expect(linearMid[0]).toBeCloseTo(sampleColorMap("grayscale", 0.5)[0], 2);
+
+    const constantLog = createLut([5, 5], "grayscale", { logScale: true });
+    const constRgb: number[] = [];
+    constantLog.getColor(5, constRgb);
+    expect(constRgb.every(Number.isFinite)).toBe(true);
   });
 
-  it("reads per-component ranges from vtkDataArray", () => {
+  it("reads per-component ranges and applies/cleans up geometry LUTs", () => {
     const fakeOutput = {
       getPointData: () => ({
         getArrayByName: () => ({
@@ -81,5 +107,34 @@ describe("color mapping helpers", () => {
 
     expect(arrayRange(fakeOutput, { name: "velocity", association: "point" })).toEqual([0, 12]);
     expect(arrayRange(fakeOutput, { name: "velocity", association: "point", component: 1 })).toEqual([-5, 5]);
+
+    const prevDelete = vi.fn();
+    const mapper = {
+      setLookupTable: vi.fn(),
+      setColorModeToMapScalars: vi.fn(),
+      setScalarModeToUseCellFieldData: vi.fn(),
+      setScalarModeToUsePointFieldData: vi.fn(),
+      setColorByArrayName: vi.fn(),
+      setScalarVisibility: vi.fn(),
+      setUseLookupTableScalarRange: vi.fn(),
+    };
+    const scene = {
+      output: fakeOutput,
+      mapper,
+      lut: { delete: prevDelete },
+    } as unknown as Scene;
+
+    applyGeometryColor(scene, { name: "velocity", association: "point", component: 2 }, [1, 100], "viridis", true, true);
+    expect(prevDelete).toHaveBeenCalledTimes(1);
+    expect(mapper.setScalarVisibility).toHaveBeenCalledWith(true);
+    expect(mapper.setColorByArrayName).toHaveBeenCalledWith("velocity");
+    expect((scene.lut as { getVectorComponent?: () => number } | null)?.getVectorComponent?.()).toBe(2);
+
+    const createdLut = scene.lut as { isDeleted?: () => boolean } | null;
+    expect(createdLut?.isDeleted?.()).toBe(false);
+    applyGeometryColor(scene, null, null, "viridis");
+    expect(createdLut?.isDeleted?.()).toBe(true);
+    expect(scene.lut).toBeNull();
+    expect(mapper.setScalarVisibility).toHaveBeenLastCalledWith(false);
   });
 });

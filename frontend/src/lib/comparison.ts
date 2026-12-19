@@ -46,9 +46,10 @@ export function comparisonScalarSelection(
     const match = matchingArray(dataset, requested);
     if (match) {
       if (
-        requested.component !== undefined &&
-        requested.component >= 0 &&
-        requested.component >= match.num_components
+        requested.component !== undefined && (
+          match.num_components <= 1 ||
+          (requested.component >= 0 && requested.component >= match.num_components)
+        )
       ) {
         return { name: requested.name, association: requested.association };
       }

@@ -10,7 +10,7 @@ import type {
   ViewState,
   VolumeOpacityPoint,
 } from "../types";
-import { REPRESENTATION_NAMES } from "../types";
+import { MAX_SCALAR_COMPONENT, REPRESENTATION_NAMES } from "../types";
 import {
   customColorMapDefinition,
   customColorMapDefinitionsEqual,
@@ -88,7 +88,7 @@ export function parseViewState(value: unknown): ViewState | null {
         typeof selection.component !== "number" ||
         !Number.isInteger(selection.component) ||
         selection.component < -1 ||
-        selection.component > 31
+        selection.component > MAX_SCALAR_COMPONENT
       ) return null;
       component = selection.component;
     }

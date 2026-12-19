@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { useMessages } from "../../i18n-context";
 import { colorMapCssGradient } from "../../lib/colormap";
-import { canUseLogScale } from "../../lib/viewer/color";
+import { canUseLogScale, logScaleMidpoint } from "../../lib/viewer/color";
 import type { ColorMapName, ScalarSelection } from "../../types";
 import type { ProbeResult } from "../../lib/viewer/probe";
 import type { MeasurementResult, MeasurementSettings } from "../../lib/viewer/measurementTool";
@@ -170,7 +170,7 @@ export const ViewerOverlays = memo(function ViewerOverlays({
             <div className="color-legend-values">
               <span>{colorRange[0].toPrecision(5)}</span>
               {effectiveLogScale && (
-                <span>{Math.sqrt(colorRange[0] * colorRange[1]).toPrecision(4)}</span>
+                <span>{logScaleMidpoint(colorRange).toPrecision(4)}</span>
               )}
               <span>{colorRange[1].toPrecision(5)}</span>
             </div>

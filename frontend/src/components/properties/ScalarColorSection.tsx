@@ -1,10 +1,11 @@
 import { memo, useEffect, useState, useSyncExternalStore } from "react";
-import type {
-  ArrayInfo,
-  BuiltInColorMapName,
-  ColorMapName,
-  Dataset,
-  ScalarSelection,
+import {
+  MAX_SCALAR_COMPONENT,
+  type ArrayInfo,
+  type BuiltInColorMapName,
+  type ColorMapName,
+  type Dataset,
+  type ScalarSelection,
 } from "../../types";
 import { isImageScalarArray } from "../../lib/imageData";
 import {
@@ -140,6 +141,7 @@ export const ScalarColorSection = memo(function ScalarColorSection({
     )) ?? null
     : null;
   const numComponents = selectedArray?.num_components ?? 1;
+  const selectableComponents = Math.min(numComponents, MAX_SCALAR_COMPONENT + 1);
   const showComponentPicker = !isImageData && !!colorBy && numComponents > 1;
   const displayedRange = customColorRange ?? dataColorRange;
   const activeRange =
@@ -188,7 +190,7 @@ export const ScalarColorSection = memo(function ScalarColorSection({
               {messages.properties.colorComponent}
               <select
                 aria-label={messages.properties.colorComponent}
-                value={colorBy.component !== undefined && colorBy.component >= 0 && colorBy.component < numComponents
+                value={colorBy.component !== undefined && colorBy.component >= 0 && colorBy.component < selectableComponents
                   ? String(colorBy.component)
                   : "-1"}
                 onChange={(event) => {
@@ -201,7 +203,7 @@ export const ScalarColorSection = memo(function ScalarColorSection({
                 }}
               >
                 <option value="-1">{messages.properties.magnitude}</option>
-                {Array.from({ length: numComponents }, (_, index) => (
+                {Array.from({ length: selectableComponents }, (_, index) => (
                   <option key={index} value={String(index)}>
                     {scalarComponentLabel(index, numComponents, messages.properties.magnitude)}
                   </option>

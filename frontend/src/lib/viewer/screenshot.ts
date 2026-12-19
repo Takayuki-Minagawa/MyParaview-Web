@@ -1,7 +1,7 @@
 /** Screenshot composition: captured frame + optional legend overlay. */
 import type { ColorMapName, ScalarSelection } from "../../types";
 import { colorMapStops } from "../colormap";
-import { canUseLogScale } from "./color";
+import { canUseLogScale, logScaleMidpoint } from "./color";
 
 export interface ScreenshotSettings {
   colorBy: ScalarSelection | null;
@@ -45,6 +45,7 @@ export async function createScreenshotBlob(
       `${settings.colorBy.association} · ${settings.colorBy.name}${componentSuffix}${scaleSuffix}`,
       x + 10,
       y + 18,
+      width - 20,
     );
     const gradient = context.createLinearGradient(x + 10, 0, x + width - 10, 0);
     for (const stop of colorMapStops(settings.colorMap, !!settings.colorMapInverted)) {
@@ -57,7 +58,7 @@ export async function createScreenshotBlob(
     context.font = "10px ui-monospace, monospace";
     context.fillText(settings.colorRange[0].toPrecision(5), x + 10, y + 54);
     if (effectiveLogScale) {
-      const mid = Math.sqrt(settings.colorRange[0] * settings.colorRange[1]).toPrecision(4);
+      const mid = logScaleMidpoint(settings.colorRange).toPrecision(4);
       context.fillText(mid, x + (width - context.measureText(mid).width) / 2, y + 54);
     }
     const maximum = settings.colorRange[1].toPrecision(5);

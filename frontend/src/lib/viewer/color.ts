@@ -24,6 +24,10 @@ export function canUseLogScale(range: [number, number] | null | undefined): rang
     && range[1] > range[0];
 }
 
+export function logScaleMidpoint(range: [number, number]): number {
+  return 10 ** ((Math.log10(range[0]) + Math.log10(range[1])) / 2);
+}
+
 export function resolvedScalarComponent(
   selection: ScalarSelection | null | undefined,
   numComponents: number,
@@ -98,8 +102,10 @@ export function createLut(
     const logMin = Math.log10(range[0]);
     const logMax = Math.log10(range[1]);
     // Sample densely in log10 space with linear LUT segments so both geometry
-    // (PolyDataMapper) and image/volume mappers apply identical log scaling
+    // (PolyDataMapper) and image/volume mappers apply consistent log scaling
     // without triggering vtk.js Scale.LOG10 range quirks on values < 1.
+    // Note: cell-data and ImageData/Volume texture paths still index a linear
+    // GPU texture, so ranges spanning > ~3-4 decades quantize the lowest decade.
     for (let index = 0; index <= LOG_LUT_SAMPLES; index += 1) {
       const t = index / LOG_LUT_SAMPLES;
       const value = index === 0

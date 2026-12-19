@@ -124,9 +124,9 @@ class ScalarSelectionState(BaseModel):
 
     @field_validator("component", mode="before")
     @classmethod
-    def reject_bool_component(cls, value: Any) -> Any:
-        if isinstance(value, bool):
-            raise ValueError("component must be an integer, not a boolean")
+    def require_strict_int_component(cls, value: Any) -> Any:
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+            raise ValueError("component must be an integer")
         return value
 
 

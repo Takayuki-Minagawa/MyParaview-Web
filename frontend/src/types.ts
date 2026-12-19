@@ -134,6 +134,8 @@ export interface JobParamsByKind {
   movie: MovieParams;
 }
 
+export const MAX_SCALAR_COMPONENT = 31;
+
 export interface ScalarSelection {
   name: string;
   association: ScalarAssociation;

@@ -100,6 +100,8 @@ describe("useDisplayState reset", () => {
       result.current.setRuntimeColorRange([1, 9]);
       result.current.setOpacity(0.4);
       result.current.setColorMap("viridis");
+      result.current.setColorMapInverted(true);
+      result.current.setLogScale(true);
       result.current.setLegendVisible(false);
       result.current.setAxesVisible(false);
       result.current.setCameraState(CAMERA);
@@ -121,6 +123,7 @@ describe("useDisplayState reset", () => {
     expect(result.current.colorBy).toBeNull();
     expect(result.current.customColorRange).toBeNull();
     expect(result.current.runtimeColorRange).toBeNull();
+    expect(result.current.logScale).toBe(false);
     expect(result.current.cameraState).toBeNull();
     expect(result.current.tableCoordinates).toBeNull();
     expect(result.current.imageMode).toBe("slice");
@@ -140,6 +143,7 @@ describe("useDisplayState reset", () => {
     expect(result.current.representation).toBe("wireframe");
     expect(result.current.opacity).toBe(0.4);
     expect(result.current.colorMap).toBe("viridis");
+    expect(result.current.colorMapInverted).toBe(true);
     expect(result.current.legendVisible).toBe(false);
     expect(result.current.axesVisible).toBe(false);
   });

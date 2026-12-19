@@ -37,12 +37,27 @@ vi.mock("./VtkViewer", async () => {
           "data-owner": props.contextOwner,
           "data-dataset": props.datasetId,
           "data-camera": JSON.stringify(props.cameraState),
+          "data-range": JSON.stringify(props.colorRange),
+          "data-inverted": String(!!props.colorMapInverted),
+          "data-log": String(!!props.logScale),
         },
         React.createElement(
           "button",
           { onClick: () => props.onCameraChange(movedCamera) },
           `move ${props.contextOwner}`,
         ),
+        props.colorBy && props.onColorRangeResolved
+          ? React.createElement(
+            "button",
+            {
+              onClick: () => props.onColorRangeResolved?.(
+                props.colorBy!,
+                props.colorBy?.component === 1 ? [-2, 4] : [1, 9],
+              ),
+            },
+            `resolve-range ${props.contextOwner}`,
+          )
+          : null,
       );
     }),
   };
@@ -190,5 +205,51 @@ describe("ComparisonViewport controls", () => {
     );
     await waitFor(() => expect(secondary?.getAttribute("data-dataset")).toBe("d2"));
     expect(screen.queryByLabelText(MESSAGES.en.viewer.comparisonRightTimestep)).toBeNull();
+  });
+
+  it("invalidates secondary runtime range on component switch and propagates invert/log flags", async () => {
+    const primaryDs = dataset({
+      id: "d1",
+      filename: "first.vtp",
+      arrays: [{ name: "velocity", association: "point", num_components: 3, value_range: [0, 10] }],
+    });
+    const secondaryDs = dataset({
+      id: "d2",
+      filename: "second.vtp",
+      arrays: [{ name: "velocity", association: "point", num_components: 3, value_range: [0, 20] }],
+    });
+    const basePrimary: VtkViewerProps = {
+      ...primaryProps(),
+      colorBy: { name: "velocity", association: "point", component: 0 },
+      colorRange: [0, 5],
+      colorMapInverted: true,
+      logScale: true,
+    };
+    const rendered = render(viewport(true, [primaryDs, secondaryDs], basePrimary, primaryDs));
+    await userEvent.selectOptions(
+      screen.getByLabelText(MESSAGES.en.viewer.comparisonRightDataset),
+      "d2",
+    );
+
+    const getSecondary = () => screen.getAllByTestId("mock-viewer").find(
+      (element) => element.getAttribute("data-owner") === "comparison-secondary",
+    );
+    await waitFor(() => expect(getSecondary()?.getAttribute("data-dataset")).toBe("d2"));
+    expect(getSecondary()?.getAttribute("data-inverted")).toBe("true");
+    expect(getSecondary()?.getAttribute("data-log")).toBe("true");
+    expect(getSecondary()?.getAttribute("data-range")).toBe("null");
+
+    await userEvent.click(screen.getByRole("button", { name: "resolve-range comparison-secondary" }));
+    expect(getSecondary()?.getAttribute("data-range")).toBe("[1,9]");
+
+    // Switching primary vector component must immediately clear the stale secondary range.
+    rendered.rerender(viewport(true, [primaryDs, secondaryDs], {
+      ...basePrimary,
+      colorBy: { name: "velocity", association: "point", component: 1 },
+    }, primaryDs));
+    expect(getSecondary()?.getAttribute("data-range")).toBe("null");
+
+    await userEvent.click(screen.getByRole("button", { name: "resolve-range comparison-secondary" }));
+    expect(getSecondary()?.getAttribute("data-range")).toBe("[-2,4]");
   });
 });

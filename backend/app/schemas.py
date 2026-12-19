@@ -225,6 +225,7 @@ class ViewState(BaseModel):
     custom_color_map: Optional[CustomColorMapDefinitionState] = None
     color_map_inverted: bool = Field(default=False, strict=True)
     log_scale: bool = Field(default=False, strict=True)
+    outline_visible: bool = Field(default=False, strict=True)
     legend_visible: bool
     camera: Optional[CameraState] = None
     table_coordinates: Optional[TableCoordinatesState] = None

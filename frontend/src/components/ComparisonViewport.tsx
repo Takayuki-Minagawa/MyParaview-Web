@@ -169,6 +169,7 @@ export const ComparisonViewport = forwardRef<VtkViewerHandle, Props>(
         logScale={primary.logScale}
         legendVisible={primary.legendVisible}
         axesVisible={primary.axesVisible}
+        outlineVisible={primary.outlineVisible}
         tableCoordinates={secondaryCoordinates}
         imageMode={primary.imageMode}
         sliceAxis={primary.sliceAxis}

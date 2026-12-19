@@ -30,6 +30,7 @@ export interface DisplayHistorySnapshot {
   colorMap: ColorMapName;
   colorMapInverted: boolean;
   logScale: boolean;
+  outlineVisible: boolean;
   legendVisible: boolean;
   cameraState: CameraState | null;
   tableCoordinates: TableCoordinates | null;
@@ -122,6 +123,7 @@ function snapshotsEqual(
     && left.colorMap === right.colorMap
     && left.colorMapInverted === right.colorMapInverted
     && left.logScale === right.logScale
+    && left.outlineVisible === right.outlineVisible
     && left.legendVisible === right.legendVisible
     && sameCamera
     && sameTableCoordinates
@@ -155,6 +157,7 @@ export function useDisplayState() {
   const [colorMap, setColorMap] = useState<ColorMapName>("cool-to-warm");
   const [colorMapInverted, setColorMapInverted] = useState(false);
   const [logScale, setLogScale] = useState(false);
+  const [outlineVisible, setOutlineVisible] = useState(false);
   const [legendVisible, setLegendVisible] = useState(true);
   const [axesVisible, setAxesVisible] = useState(true);
   const [cameraState, setCameraState] = useState<CameraState | null>(null);
@@ -194,6 +197,7 @@ export function useDisplayState() {
     colorMap,
     colorMapInverted,
     logScale,
+    outlineVisible,
     legendVisible,
     cameraState,
     tableCoordinates,
@@ -204,7 +208,7 @@ export function useDisplayState() {
     volumeOpacityPoints,
   }), [
     representation, displayStyle, colorBy, customColorRange, opacity, colorMap,
-    colorMapInverted, logScale, legendVisible, cameraState, tableCoordinates, imageMode, sliceAxis,
+    colorMapInverted, logScale, outlineVisible, legendVisible, cameraState, tableCoordinates, imageMode, sliceAxis,
     sliceIndex, timestepIndex, volumeOpacityPoints,
   ]);
 
@@ -231,6 +235,7 @@ export function useDisplayState() {
     setColorMap(next.colorMap);
     setColorMapInverted(next.colorMapInverted);
     setLogScale(next.logScale);
+    setOutlineVisible(next.outlineVisible);
     setLegendVisible(next.legendVisible);
     setCameraState(next.cameraState);
     setTableCoordinates(next.tableCoordinates);
@@ -308,6 +313,7 @@ export function useDisplayState() {
       colorMap: state.color_map,
       colorMapInverted: state.color_map_inverted ?? false,
       logScale: state.log_scale ?? false,
+      outlineVisible: state.outline_visible ?? false,
       legendVisible: state.legend_visible,
       cameraState: state.camera,
       tableCoordinates: state.table_coordinates ?? null,
@@ -362,6 +368,7 @@ export function useDisplayState() {
     colorMap, setColorMap,
     colorMapInverted, setColorMapInverted,
     logScale, setLogScale,
+    outlineVisible, setOutlineVisible,
     legendVisible, setLegendVisible,
     axesVisible, setAxesVisible,
     cameraState, setCameraState,
@@ -375,7 +382,7 @@ export function useDisplayState() {
     canUndo, canRedo, undo, redo, restoreViewState, reset,
   }), [
     representation, displayStyle, colorBy, customColorRange, runtimeColorRange, opacity,
-    colorMap, colorMapInverted, logScale, legendVisible, axesVisible, cameraState, tableCoordinates,
+    colorMap, colorMapInverted, logScale, outlineVisible, legendVisible, axesVisible, cameraState, tableCoordinates,
     imageMode, sliceAxis, sliceIndex, timestepIndex, playing,
     volumeOpacityPoints, canUndo, canRedo, setColorBy, undo, redo,
     restoreViewState, reset, setTimestepIndex, setPlaybackTimestep,

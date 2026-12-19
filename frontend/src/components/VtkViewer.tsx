@@ -71,9 +71,20 @@ import {
   type VectorGlyphSummary,
 } from "../lib/viewer/vectorGlyph";
 import { viewerContextPool } from "../lib/viewer/contextPool";
+import { createOutlineController, type OutlineController } from "../lib/viewer/outline";
+import {
+  readSpreadsheetPage,
+  spreadsheetToCsv,
+  summarizeSpreadsheet,
+  type AttributeDomain,
+  type PageQuery,
+  type SortDirection,
+  type SpreadsheetSummary,
+} from "../lib/viewer/spreadsheet";
 import type { ViewerLoadState } from "../hooks/useTimestepPlayback";
 import { ViewerToolbars, type PlaneDraft } from "./viewer/ViewerToolbars";
 import { ViewerOverlays } from "./viewer/ViewerOverlays";
+import { DataInspectorDrawer } from "./viewer/DataInspectorDrawer";
 
 import "@kitware/vtk.js/Rendering/Profiles/Geometry";
 import "@kitware/vtk.js/Rendering/Profiles/Volume";
@@ -114,6 +125,7 @@ export interface VtkViewerProps {
   logScale?: boolean;
   legendVisible: boolean;
   axesVisible: boolean;
+  outlineVisible?: boolean;
   tableCoordinates: TableCoordinates | null;
   imageMode: ImageMode;
   sliceAxis: SliceAxis;
@@ -138,7 +150,7 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
   const {
     datasetId, url, datasetType, emptyMessage, representation, displayStyle, colorBy, colorRange, opacity, colorMap,
     colorMapInverted = false, logScale = false,
-    legendVisible, axesVisible, tableCoordinates, imageMode, sliceAxis, sliceIndex,
+    legendVisible, axesVisible, outlineVisible = false, tableCoordinates, imageMode, sliceAxis, sliceIndex,
     volumeOpacityPoints,
     onColorRangeResolved, onLoadStateChange, onSceneSummary, cameraState, onCameraChange,
     onScreenshotCaptured, onGeometryExported, viewerBackground, contextOwner = "primary",
@@ -151,6 +163,7 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
   const probeControllerRef = useRef<ProbeController | null>(null);
   const measurementControllerRef = useRef<MeasurementController | null>(null);
   const vectorGlyphControllerRef = useRef<VectorGlyphController | null>(null);
+  const outlineControllerRef = useRef<OutlineController | null>(null);
   const [status, setStatus] = useState("");
   const [probeEnabled, setProbeEnabled] = useState(false);
   const [probeResult, setProbeResult] = useState<ProbeResult | null>(null);
@@ -179,6 +192,8 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
   const [planeDraftInvalid, setPlaneDraftInvalid] = useState(false);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const [selectedArrayComponents, setSelectedArrayComponents] = useState(1);
+  const [spreadsheetSummary, setSpreadsheetSummary] = useState<SpreadsheetSummary | null>(null);
+  const [dataInspectorOpen, setDataInspectorOpen] = useState(false);
 
   useEffect(() => retainColorMap(colorMap), [colorMap]);
 
@@ -213,6 +228,8 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
   backgroundRef.current = viewerBackground;
   const axesVisibleRef = useRef(axesVisible);
   axesVisibleRef.current = axesVisible;
+  const outlineVisibleRef = useRef(outlineVisible);
+  outlineVisibleRef.current = outlineVisible;
   const displayRef = useRef<DisplaySettings>({
     representation, displayStyle, colorBy, colorRange, opacity, colorMap,
     colorMapInverted, logScale, cameraState, legendVisible,
@@ -291,6 +308,8 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
       setProbeResult(null);
       setMeasurementResult(null);
       setSelectedArrayComponents(1);
+      setSpreadsheetSummary(null);
+      setDataInspectorOpen(false);
       return;
     }
     let disposed = false;
@@ -304,6 +323,7 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
     setPlaneDefinition(null);
     setProbeResult(null);
     setMeasurementResult(null);
+    setSpreadsheetSummary(null);
     const contextLease = viewerContextPool.tryAcquire(contextOwner);
     if (!contextLease) {
       setStatus(strings.viewer.webglContextLimit);
@@ -360,6 +380,7 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
     let probeController: ProbeController | null = null;
     let measurementController: MeasurementController | null = null;
     let vectorGlyphController: VectorGlyphController | null = null;
+    let outlineController: OutlineController | null = null;
     scene.emitCamera = () => cameraCallbackRef.current(readCamera(scene));
     ctx.current = scene;
     const interactor = renderWindow.getInteractor();
@@ -462,6 +483,10 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
         if (scene.kind === "slice") scene.renderer.addActor(scene.prop);
         else scene.renderer.addVolume(scene.prop);
       }
+      outlineController = createOutlineController(scene.renderer, scene.output);
+      outlineControllerRef.current = outlineController;
+      outlineController?.apply(outlineVisibleRef.current, backgroundRef.current);
+      setSpreadsheetSummary(summarizeSpreadsheet(scene.output, datasetType));
       renderer.resetCamera();
       if (display.cameraState) applySavedCamera(scene, display.cameraState);
       renderWindow.render();
@@ -518,6 +543,10 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
         vectorGlyphController?.delete();
         if (vectorGlyphControllerRef.current === vectorGlyphController) {
           vectorGlyphControllerRef.current = null;
+        }
+        outlineController?.delete();
+        if (outlineControllerRef.current === outlineController) {
+          outlineControllerRef.current = null;
         }
         orientationWidget.setEnabled(false);
         if (scene.prop) {
@@ -658,6 +687,22 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
     measurementControllerRef.current?.reset();
   }, []);
   const onCloseProbe = useCallback(() => setProbeResult(null), []);
+  const onToggleDataInspector = useCallback(() => {
+    setDataInspectorOpen((open) => !open);
+  }, []);
+  const onCloseDataInspector = useCallback(() => setDataInspectorOpen(false), []);
+  const readInspectorPage = useCallback(
+    (query: PageQuery) => readSpreadsheetPage(ctx.current?.output, query, datasetType),
+    [datasetType],
+  );
+  const onExportInspectorCsv = useCallback(
+    (domain: AttributeDomain, sortKey: string | null, sortDir: SortDirection) => {
+      const { csv } = spreadsheetToCsv(ctx.current?.output, domain, { sortKey, sortDir });
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      triggerBlobDownload(blob, `${domain}-data.csv`);
+    },
+    [],
+  );
 
   useEffect(() => {
     probeControllerRef.current?.setEnabled(probeEnabled);
@@ -677,8 +722,16 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
     const scene = ctx.current;
     if (!scene) return;
     scene.renderer.setBackground(...viewerBackground);
+    outlineControllerRef.current?.apply(outlineVisibleRef.current, viewerBackground);
     scene.renderWindow.render();
   }, [viewerBackground]);
+
+  useEffect(() => {
+    const scene = ctx.current;
+    if (!scene) return;
+    outlineControllerRef.current?.apply(outlineVisible, backgroundRef.current);
+    scene.renderWindow.render();
+  }, [outlineVisible]);
 
   useEffect(() => {
     const scene = ctx.current;
@@ -739,6 +792,9 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
         parallelProjection={cameraState?.parallel_projection ?? false}
         onToggleProjection={onToggleProjection}
         onCameraPreset={onCameraPreset}
+        dataInspectorAvailable={!!spreadsheetSummary && (spreadsheetSummary.pointCount > 0 || spreadsheetSummary.cellCount > 0)}
+        dataInspectorOpen={dataInspectorOpen}
+        onToggleDataInspector={onToggleDataInspector}
         probeEnabled={probeEnabled}
         onToggleProbe={onToggleProbe}
         planeSettings={planeSettings}
@@ -784,6 +840,13 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
           messages.properties.magnitude,
         )}
         legendVisible={legendVisible}
+      />
+      <DataInspectorDrawer
+        open={dataInspectorOpen && renderable}
+        summary={spreadsheetSummary}
+        readPage={readInspectorPage}
+        onExportCsv={onExportInspectorCsv}
+        onClose={onCloseDataInspector}
       />
     </div>
   );

@@ -15,6 +15,8 @@ interface Props {
   onOpacity: (opacity: number) => void;
   axesVisible: boolean;
   onAxesVisible: (visible: boolean) => void;
+  outlineVisible: boolean;
+  onOutlineVisible: (visible: boolean) => void;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -34,6 +36,8 @@ export const DisplaySection = memo(function DisplaySection({
   onOpacity,
   axesVisible,
   onAxesVisible,
+  outlineVisible,
+  onOutlineVisible,
   canUndo,
   canRedo,
   onUndo,
@@ -119,6 +123,15 @@ export const DisplaySection = memo(function DisplaySection({
           onChange={(e) => onAxesVisible(e.target.checked)}
         />
         {messages.properties.axesVisible}
+      </label>
+
+      <label className="checkbox-row">
+        <input
+          type="checkbox"
+          checked={outlineVisible}
+          onChange={(e) => onOutlineVisible(e.target.checked)}
+        />
+        {messages.properties.outlineVisible}
       </label>
 
       <div className="row actions" aria-label={messages.properties.displayHistory}>

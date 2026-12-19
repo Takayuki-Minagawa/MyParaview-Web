@@ -6,9 +6,10 @@ import { MESSAGES } from "../../i18n";
 import { DEFAULT_DISPLAY_STYLE } from "../../types";
 import { DisplaySection } from "./DisplaySection";
 
-function renderSection({ canUndo = false, canRedo = false } = {}) {
+function renderSection({ canUndo = false, canRedo = false, outlineVisible = false } = {}) {
   const onUndo = vi.fn();
   const onRedo = vi.fn();
+  const onOutlineVisible = vi.fn();
   render(
     <MessagesProvider language="en">
       <DisplaySection
@@ -22,6 +23,8 @@ function renderSection({ canUndo = false, canRedo = false } = {}) {
         onOpacity={vi.fn()}
         axesVisible={true}
         onAxesVisible={vi.fn()}
+        outlineVisible={outlineVisible}
+        onOutlineVisible={onOutlineVisible}
         canUndo={canUndo}
         canRedo={canRedo}
         onUndo={onUndo}
@@ -31,7 +34,7 @@ function renderSection({ canUndo = false, canRedo = false } = {}) {
       />
     </MessagesProvider>,
   );
-  return { onUndo, onRedo };
+  return { onUndo, onRedo, onOutlineVisible };
 }
 
 describe("DisplaySection history controls", () => {
@@ -52,5 +55,12 @@ describe("DisplaySection history controls", () => {
     await user.click(screen.getByRole("button", { name: MESSAGES.en.properties.redoDisplay }));
     expect(handlers.onUndo).toHaveBeenCalledTimes(1);
     expect(handlers.onRedo).toHaveBeenCalledTimes(1);
+  });
+
+  it("toggles the bounding box outline checkbox", async () => {
+    const user = userEvent.setup();
+    const handlers = renderSection({ outlineVisible: false });
+    await user.click(screen.getByLabelText(MESSAGES.en.properties.outlineVisible));
+    expect(handlers.onOutlineVisible).toHaveBeenCalledWith(true);
   });
 });

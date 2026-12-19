@@ -55,6 +55,21 @@ describe("ViewerOverlays", () => {
     expect(props.onCloseProbe).toHaveBeenCalledTimes(1);
   });
 
+  it("shows component label, log indicator, geometric midpoint, and inverted gradient", () => {
+    renderOverlays({
+      colorBy: { name: "velocity", association: "point", component: 0 },
+      colorRange: [1, 100],
+      colorMap: "cool-to-warm",
+      colorMapInverted: true,
+      logScale: true,
+      componentLabel: "X",
+    });
+
+    const legend = screen.getByRole("region", { name: en.viewer.colorLegend });
+    expect(legend.textContent).toContain("point · velocity (X) [log]");
+    expect(legend.textContent).toContain("10.00");
+  });
+
   it("renders measurement hints, values, copy notice, status, and no-scalar probe state", () => {
     const props = renderOverlays({
       status: "Extracted 12 faces",

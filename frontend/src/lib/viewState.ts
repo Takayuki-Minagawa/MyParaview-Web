@@ -10,7 +10,7 @@ import type {
   ViewState,
   VolumeOpacityPoint,
 } from "../types";
-import { REPRESENTATION_NAMES } from "../types";
+import { MAX_SCALAR_COMPONENT, REPRESENTATION_NAMES } from "../types";
 import {
   customColorMapDefinition,
   customColorMapDefinitionsEqual,
@@ -50,6 +50,12 @@ export function parseViewState(value: unknown): ViewState | null {
   }
   if (typeof state.opacity !== "number" || !Number.isFinite(state.opacity) || state.opacity < 0 || state.opacity > 1) return null;
   if (typeof state.legend_visible !== "boolean") return null;
+  if (state.color_map_inverted !== undefined && typeof state.color_map_inverted !== "boolean") {
+    return null;
+  }
+  if (state.log_scale !== undefined && typeof state.log_scale !== "boolean") {
+    return null;
+  }
 
   let displayStyle: DisplayStyle | undefined;
   if (state.display_style !== undefined) {
@@ -73,9 +79,24 @@ export function parseViewState(value: unknown): ViewState | null {
     const selection = state.color_by as Record<string, unknown>;
     if (
       typeof selection.name !== "string" ||
+      selection.name.length === 0 ||
       (selection.association !== "point" && selection.association !== "cell")
     ) return null;
-    colorBy = { name: selection.name, association: selection.association };
+    let component: number | undefined;
+    if (selection.component !== undefined && selection.component !== null) {
+      if (
+        typeof selection.component !== "number" ||
+        !Number.isInteger(selection.component) ||
+        selection.component < -1 ||
+        selection.component > MAX_SCALAR_COMPONENT
+      ) return null;
+      component = selection.component;
+    }
+    colorBy = {
+      name: selection.name,
+      association: selection.association,
+      ...(component !== undefined ? { component } : {}),
+    };
   }
 
   const colorRange = state.color_range === null
@@ -184,6 +205,12 @@ export function parseViewState(value: unknown): ViewState | null {
     color_map: state.color_map as ColorMapName,
     ...(embeddedColorMap !== null
       ? { custom_color_map: embeddedColorMap }
+      : {}),
+    ...(state.color_map_inverted !== undefined
+      ? { color_map_inverted: state.color_map_inverted }
+      : {}),
+    ...(state.log_scale !== undefined
+      ? { log_scale: state.log_scale }
       : {}),
     legend_visible: state.legend_visible,
     camera,

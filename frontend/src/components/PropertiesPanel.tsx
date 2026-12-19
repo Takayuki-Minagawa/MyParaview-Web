@@ -203,6 +203,10 @@ export const PropertiesPanel = memo(function PropertiesPanel({
         onCustomColorRange={display.setCustomColorRange}
         colorMap={display.colorMap}
         onColorMap={display.setColorMap}
+        colorMapInverted={display.colorMapInverted}
+        onColorMapInverted={display.setColorMapInverted}
+        logScale={display.logScale}
+        onLogScale={display.setLogScale}
         legendVisible={display.legendVisible}
         onLegendVisible={display.setLegendVisible}
       />

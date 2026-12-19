@@ -21,6 +21,7 @@ function makeDataset(overrides: Partial<Dataset> = {}): Dataset {
     created_at: "2026-01-01T00:00:00Z",
     arrays: [
       { name: "temp", association: "point", num_components: 1, value_range: [0, 10] },
+      { name: "velocity", association: "point", num_components: 3, value_range: [0, 5] },
       { name: "flux:norm", association: "cell", num_components: 1 },
     ],
     ...overrides,
@@ -32,6 +33,8 @@ function renderSection(overrides: Partial<ComponentProps<typeof ScalarColorSecti
     onColorBy: vi.fn(),
     onCustomColorRange: vi.fn(),
     onColorMap: vi.fn(),
+    onColorMapInverted: vi.fn(),
+    onLogScale: vi.fn(),
     onLegendVisible: vi.fn(),
   };
   render(
@@ -43,6 +46,8 @@ function renderSection(overrides: Partial<ComponentProps<typeof ScalarColorSecti
         dataColorRange={[0, 10]}
         customColorRange={null}
         colorMap="viridis"
+        colorMapInverted={false}
+        logScale={false}
         legendVisible={false}
         {...handlers}
         {...overrides}
@@ -151,5 +156,42 @@ describe("ScalarColorSection manual range", () => {
     expect(checkbox.checked).toBe(true);
     await user.click(checkbox);
     expect(handlers.onCustomColorRange).toHaveBeenCalledWith(null);
+  });
+});
+
+describe("ScalarColorSection vector component, invert, and log scale", () => {
+  it("shows component selector for multi-component arrays and reports selection changes", async () => {
+    const user = userEvent.setup();
+    const handlers = renderSection({
+      colorBy: { association: "point", name: "velocity" },
+    });
+    const picker = screen.getByLabelText(messages.properties.colorComponent) as HTMLSelectElement;
+    expect(Array.from(picker.options).map((option) => option.textContent)).toEqual([
+      messages.properties.magnitude,
+      "X",
+      "Y",
+      "Z",
+    ]);
+    await user.selectOptions(picker, "1");
+    expect(handlers.onColorBy).toHaveBeenCalledWith({
+      association: "point",
+      name: "velocity",
+      component: 1,
+    });
+  });
+
+  it("toggles invert color map and log scale, and warns on non-positive range", async () => {
+    const user = userEvent.setup();
+    const handlers = renderSection({
+      dataColorRange: [0, 10],
+      logScale: true,
+    });
+    expect(screen.getByRole("status").textContent).toBe(
+      messages.properties.logScaleRequiresPositive,
+    );
+    await user.click(screen.getByLabelText(messages.properties.invertColorMap));
+    expect(handlers.onColorMapInverted).toHaveBeenCalledWith(true);
+    await user.click(screen.getByLabelText(messages.properties.logScale));
+    expect(handlers.onLogScale).toHaveBeenCalledWith(false);
   });
 });

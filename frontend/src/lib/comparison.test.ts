@@ -4,6 +4,7 @@ import {
   camerasEqual,
   clampComparisonTimestep,
   comparisonDatasetType,
+  comparisonScalarRange,
   comparisonScalarSelection,
   comparisonSliceIndex,
   comparisonTableCoordinates,
@@ -49,6 +50,14 @@ describe("comparison view derivation", () => {
       .toEqual({ name: "temperature", association: "point" });
     expect(comparisonScalarSelection(image, { name: "velocity", association: "point" }))
       .toEqual({ name: "velocity", association: "point" });
+    expect(comparisonScalarSelection(image, { name: "velocity", association: "point", component: 2 }))
+      .toEqual({ name: "velocity", association: "point", component: 2 });
+    expect(comparisonScalarSelection(image, { name: "temperature", association: "point", component: 2 }))
+      .toEqual({ name: "temperature", association: "point" });
+    expect(comparisonScalarRange(image, { name: "velocity", association: "point", component: 1 }))
+      .toBeNull();
+    expect(comparisonScalarRange(image, { name: "temperature", association: "point" }))
+      .toEqual([2, 8]);
   });
 
   it("validates table coordinates and clamps image slices to the second dataset", () => {

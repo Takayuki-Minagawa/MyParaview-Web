@@ -19,6 +19,7 @@ import {
   comparisonTableCoordinates,
   nextComparisonTimestep,
 } from "../lib/comparison";
+import { sameScalarSelection } from "../lib/viewer/color";
 import type { CameraState, Dataset, ScalarSelection } from "../types";
 import { VtkViewer, type VtkViewerHandle, type VtkViewerProps } from "./VtkViewer";
 
@@ -48,7 +49,12 @@ export const ComparisonViewport = forwardRef<VtkViewerHandle, Props>(
     const [secondaryTimestepIndex, setSecondaryTimestepIndex] = useState(0);
     const [cameraSync, setCameraSync] = useState(true);
     const [secondaryCamera, setSecondaryCamera] = useState<CameraState | null>(null);
-    const [secondaryRuntimeRange, setSecondaryRuntimeRange] = useState<[number, number] | null>(null);
+    const [secondaryRuntimeRange, setSecondaryRuntimeRange] = useState<{
+      datasetId: string;
+      url: string | null;
+      selection: ScalarSelection;
+      range: [number, number];
+    } | null>(null);
     const previousSecondaryIdRef = useRef<string | null>(null);
 
     useImperativeHandle(ref, () => ({
@@ -94,9 +100,17 @@ export const ComparisonViewport = forwardRef<VtkViewerHandle, Props>(
     const secondaryColorBy = comparisonScalarSelection(secondaryDataset, primary.colorBy);
     const secondaryMetadataRange = comparisonScalarRange(secondaryDataset, secondaryColorBy);
     const sameDataset = secondaryDataset?.id === primaryDataset?.id;
-    const secondaryColorRange = sameDataset && secondaryColorBy === primary.colorBy
+    const matchingSecondaryRuntimeRange =
+      secondaryRuntimeRange
+      && secondaryDataset
+      && secondaryRuntimeRange.datasetId === secondaryDataset.id
+      && secondaryRuntimeRange.url === secondaryUrl
+      && sameScalarSelection(secondaryRuntimeRange.selection, secondaryColorBy)
+        ? secondaryRuntimeRange.range
+        : null;
+    const secondaryColorRange = sameDataset && sameScalarSelection(secondaryColorBy, primary.colorBy)
       ? primary.colorRange
-      : secondaryMetadataRange ?? secondaryRuntimeRange;
+      : secondaryMetadataRange ?? matchingSecondaryRuntimeRange;
     const secondaryCoordinates = comparisonTableCoordinates(
       secondaryDataset,
       primary.tableCoordinates,
@@ -119,11 +133,15 @@ export const ComparisonViewport = forwardRef<VtkViewerHandle, Props>(
       selection: ScalarSelection,
       range: [number, number],
     ) => {
-      if (
-        secondaryColorBy?.name === selection.name &&
-        secondaryColorBy.association === selection.association
-      ) setSecondaryRuntimeRange(range);
-    }, [secondaryColorBy]);
+      if (secondaryDataset && sameScalarSelection(secondaryColorBy, selection)) {
+        setSecondaryRuntimeRange({
+          datasetId: secondaryDataset.id,
+          url: secondaryUrl,
+          selection,
+          range,
+        });
+      }
+    }, [secondaryDataset, secondaryUrl, secondaryColorBy]);
 
     const toggleCameraSync = () => {
       setCameraSync((current) => {
@@ -147,6 +165,8 @@ export const ComparisonViewport = forwardRef<VtkViewerHandle, Props>(
         colorRange={secondaryColorRange}
         opacity={primary.opacity}
         colorMap={primary.colorMap}
+        colorMapInverted={primary.colorMapInverted}
+        logScale={primary.logScale}
         legendVisible={primary.legendVisible}
         axesVisible={primary.axesVisible}
         tableCoordinates={secondaryCoordinates}

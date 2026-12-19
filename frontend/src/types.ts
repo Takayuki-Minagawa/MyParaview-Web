@@ -134,9 +134,13 @@ export interface JobParamsByKind {
   movie: MovieParams;
 }
 
+export const MAX_SCALAR_COMPONENT = 31;
+
 export interface ScalarSelection {
   name: string;
   association: ScalarAssociation;
+  /** Vector component index for multi-component arrays: omitted or -1 = Magnitude; 0..N-1 = component. */
+  component?: number;
 }
 
 export interface DisplayStyle {
@@ -172,6 +176,8 @@ export interface ViewState {
   color_map: ColorMapName;
   /** Present for imported presets so a saved view remains portable. */
   custom_color_map?: CustomColorMapDefinition;
+  color_map_inverted?: boolean;
+  log_scale?: boolean;
   legend_visible: boolean;
   camera: CameraState | null;
   table_coordinates?: TableCoordinates | null;

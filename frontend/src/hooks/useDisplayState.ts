@@ -28,6 +28,8 @@ export interface DisplayHistorySnapshot {
   customColorRange: [number, number] | null;
   opacity: number;
   colorMap: ColorMapName;
+  colorMapInverted: boolean;
+  logScale: boolean;
   legendVisible: boolean;
   cameraState: CameraState | null;
   tableCoordinates: TableCoordinates | null;
@@ -79,6 +81,7 @@ function snapshotsEqual(
     !!left.colorBy && !!right.colorBy
     && left.colorBy.name === right.colorBy.name
     && left.colorBy.association === right.colorBy.association
+    && (left.colorBy.component ?? -1) === (right.colorBy.component ?? -1)
   );
   const sameCamera = left.cameraState === right.cameraState || (
     !!left.cameraState && !!right.cameraState
@@ -117,6 +120,8 @@ function snapshotsEqual(
     && sameRange
     && left.opacity === right.opacity
     && left.colorMap === right.colorMap
+    && left.colorMapInverted === right.colorMapInverted
+    && left.logScale === right.logScale
     && left.legendVisible === right.legendVisible
     && sameCamera
     && sameTableCoordinates
@@ -148,6 +153,8 @@ export function useDisplayState() {
   const [runtimeColorRange, setRuntimeColorRange] = useState<[number, number] | null>(null);
   const [opacity, setOpacity] = useState(1);
   const [colorMap, setColorMap] = useState<ColorMapName>("cool-to-warm");
+  const [colorMapInverted, setColorMapInverted] = useState(false);
+  const [logScale, setLogScale] = useState(false);
   const [legendVisible, setLegendVisible] = useState(true);
   const [axesVisible, setAxesVisible] = useState(true);
   const [cameraState, setCameraState] = useState<CameraState | null>(null);
@@ -185,6 +192,8 @@ export function useDisplayState() {
     customColorRange,
     opacity,
     colorMap,
+    colorMapInverted,
+    logScale,
     legendVisible,
     cameraState,
     tableCoordinates,
@@ -195,7 +204,7 @@ export function useDisplayState() {
     volumeOpacityPoints,
   }), [
     representation, displayStyle, colorBy, customColorRange, opacity, colorMap,
-    legendVisible, cameraState, tableCoordinates, imageMode, sliceAxis,
+    colorMapInverted, logScale, legendVisible, cameraState, tableCoordinates, imageMode, sliceAxis,
     sliceIndex, timestepIndex, volumeOpacityPoints,
   ]);
 
@@ -220,6 +229,8 @@ export function useDisplayState() {
     setCustomColorRange(next.customColorRange);
     setOpacity(next.opacity);
     setColorMap(next.colorMap);
+    setColorMapInverted(next.colorMapInverted);
+    setLogScale(next.logScale);
     setLegendVisible(next.legendVisible);
     setCameraState(next.cameraState);
     setTableCoordinates(next.tableCoordinates);
@@ -295,6 +306,8 @@ export function useDisplayState() {
       customColorRange: state.color_range,
       opacity: state.opacity,
       colorMap: state.color_map,
+      colorMapInverted: state.color_map_inverted ?? false,
+      logScale: state.log_scale ?? false,
       legendVisible: state.legend_visible,
       cameraState: state.camera,
       tableCoordinates: state.table_coordinates ?? null,
@@ -321,6 +334,7 @@ export function useDisplayState() {
       ...cloneSnapshot(snapshotRef.current),
       colorBy: null,
       customColorRange: null,
+      logScale: false,
       cameraState: null,
       tableCoordinates: null,
       imageMode: "slice",
@@ -346,6 +360,8 @@ export function useDisplayState() {
     runtimeColorRange, setRuntimeColorRange,
     opacity, setOpacity,
     colorMap, setColorMap,
+    colorMapInverted, setColorMapInverted,
+    logScale, setLogScale,
     legendVisible, setLegendVisible,
     axesVisible, setAxesVisible,
     cameraState, setCameraState,
@@ -359,7 +375,7 @@ export function useDisplayState() {
     canUndo, canRedo, undo, redo, restoreViewState, reset,
   }), [
     representation, displayStyle, colorBy, customColorRange, runtimeColorRange, opacity,
-    colorMap, legendVisible, axesVisible, cameraState, tableCoordinates,
+    colorMap, colorMapInverted, logScale, legendVisible, axesVisible, cameraState, tableCoordinates,
     imageMode, sliceAxis, sliceIndex, timestepIndex, playing,
     volumeOpacityPoints, canUndo, canRedo, setColorBy, undo, redo,
     restoreViewState, reset, setTimestepIndex, setPlaybackTimestep,

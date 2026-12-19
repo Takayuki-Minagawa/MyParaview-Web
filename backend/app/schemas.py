@@ -117,8 +117,17 @@ class PipelineNodeCreate(BaseModel):
 
 
 class ScalarSelectionState(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1)
     association: str = Field(pattern="^(point|cell)$")
+    component: Optional[int] = Field(default=None, ge=-1, le=31)
+
+    @field_validator("component", mode="before")
+    @classmethod
+    def require_strict_int_component(cls, value: Any) -> Any:
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+            raise ValueError("component must be an integer")
+        return value
 
 
 class CameraState(BaseModel):
@@ -214,6 +223,8 @@ class ViewState(BaseModel):
         ),
     )
     custom_color_map: Optional[CustomColorMapDefinitionState] = None
+    color_map_inverted: bool = Field(default=False, strict=True)
+    log_scale: bool = Field(default=False, strict=True)
     legend_visible: bool
     camera: Optional[CameraState] = None
     table_coordinates: Optional[TableCoordinatesState] = None

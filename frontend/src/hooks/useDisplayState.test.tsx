@@ -100,6 +100,8 @@ describe("useDisplayState reset", () => {
       result.current.setRuntimeColorRange([1, 9]);
       result.current.setOpacity(0.4);
       result.current.setColorMap("viridis");
+      result.current.setColorMapInverted(true);
+      result.current.setLogScale(true);
       result.current.setLegendVisible(false);
       result.current.setAxesVisible(false);
       result.current.setCameraState(CAMERA);
@@ -121,6 +123,7 @@ describe("useDisplayState reset", () => {
     expect(result.current.colorBy).toBeNull();
     expect(result.current.customColorRange).toBeNull();
     expect(result.current.runtimeColorRange).toBeNull();
+    expect(result.current.logScale).toBe(false);
     expect(result.current.cameraState).toBeNull();
     expect(result.current.tableCoordinates).toBeNull();
     expect(result.current.imageMode).toBe("slice");
@@ -140,6 +143,7 @@ describe("useDisplayState reset", () => {
     expect(result.current.representation).toBe("wireframe");
     expect(result.current.opacity).toBe(0.4);
     expect(result.current.colorMap).toBe("viridis");
+    expect(result.current.colorMapInverted).toBe(true);
     expect(result.current.legendVisible).toBe(false);
     expect(result.current.axesVisible).toBe(false);
   });
@@ -341,5 +345,34 @@ describe("display style and projection history", () => {
     expect(result.current.cameraState?.parallel_projection).toBe(true);
     act(() => result.current.restoreViewState(RESTORED_VIEW_STATE));
     expect(result.current.displayStyle).toEqual(initialStyle);
+  });
+
+  it("tracks vector component, invert colormap, and log scale in undo/redo and restoreViewState", () => {
+    const { result } = renderHook(useDisplayState);
+    act(() => result.current.setColorBy({ name: "velocity", association: "point", component: 0 }));
+    act(() => result.current.setColorBy({ name: "velocity", association: "point", component: 2 }));
+    act(() => result.current.setColorMapInverted(true));
+    act(() => result.current.setLogScale(true));
+
+    expect(result.current.colorBy?.component).toBe(2);
+    expect(result.current.colorMapInverted).toBe(true);
+    expect(result.current.logScale).toBe(true);
+
+    act(() => result.current.undo());
+    expect(result.current.logScale).toBe(false);
+    act(() => result.current.undo());
+    expect(result.current.colorMapInverted).toBe(false);
+    act(() => result.current.undo());
+    expect(result.current.colorBy?.component).toBe(0);
+
+    act(() => result.current.restoreViewState({
+      ...RESTORED_VIEW_STATE,
+      color_by: { name: "velocity", association: "point", component: 1 },
+      color_map_inverted: true,
+      log_scale: true,
+    }));
+    expect(result.current.colorBy?.component).toBe(1);
+    expect(result.current.colorMapInverted).toBe(true);
+    expect(result.current.logScale).toBe(true);
   });
 });

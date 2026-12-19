@@ -160,6 +160,8 @@ export interface DisplaySettings {
   colorRange: [number, number] | null;
   opacity: number;
   colorMap: ColorMapName;
+  colorMapInverted: boolean;
+  logScale: boolean;
   cameraState: CameraState | null;
   legendVisible: boolean;
   sliceAxis: SliceAxis;

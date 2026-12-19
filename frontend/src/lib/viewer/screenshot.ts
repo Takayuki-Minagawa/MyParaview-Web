@@ -1,11 +1,15 @@
 /** Screenshot composition: captured frame + optional legend overlay. */
 import type { ColorMapName, ScalarSelection } from "../../types";
 import { colorMapStops } from "../colormap";
+import { canUseLogScale } from "./color";
 
 export interface ScreenshotSettings {
   colorBy: ScalarSelection | null;
   colorRange: [number, number] | null;
   colorMap: ColorMapName;
+  colorMapInverted?: boolean;
+  logScale?: boolean;
+  componentLabel?: string | null;
   legendVisible: boolean;
 }
 
@@ -30,13 +34,20 @@ export async function createScreenshotBlob(
     const width = Math.min(280, Math.max(180, canvas.width * 0.28));
     const x = canvas.width - width - 18;
     const y = canvas.height - 86;
+    const effectiveLogScale = !!settings.logScale && canUseLogScale(settings.colorRange);
+    const componentSuffix = settings.componentLabel ? ` (${settings.componentLabel})` : "";
+    const scaleSuffix = effectiveLogScale ? " [log]" : "";
     context.fillStyle = "rgba(15, 17, 23, 0.86)";
     context.fillRect(x, y, width, 68);
     context.fillStyle = "#f3f4f6";
     context.font = "12px system-ui, sans-serif";
-    context.fillText(`${settings.colorBy.association} · ${settings.colorBy.name}`, x + 10, y + 18);
+    context.fillText(
+      `${settings.colorBy.association} · ${settings.colorBy.name}${componentSuffix}${scaleSuffix}`,
+      x + 10,
+      y + 18,
+    );
     const gradient = context.createLinearGradient(x + 10, 0, x + width - 10, 0);
-    for (const stop of colorMapStops(settings.colorMap)) {
+    for (const stop of colorMapStops(settings.colorMap, !!settings.colorMapInverted)) {
       const [r, g, b] = stop.rgb.map((value) => Math.round(value * 255));
       gradient.addColorStop(stop.position, `rgb(${r}, ${g}, ${b})`);
     }
@@ -45,6 +56,10 @@ export async function createScreenshotBlob(
     context.fillStyle = "#f3f4f6";
     context.font = "10px ui-monospace, monospace";
     context.fillText(settings.colorRange[0].toPrecision(5), x + 10, y + 54);
+    if (effectiveLogScale) {
+      const mid = Math.sqrt(settings.colorRange[0] * settings.colorRange[1]).toPrecision(4);
+      context.fillText(mid, x + (width - context.measureText(mid).width) / 2, y + 54);
+    }
     const maximum = settings.colorRange[1].toPrecision(5);
     context.fillText(maximum, x + width - 10 - context.measureText(maximum).width, y + 54);
   }

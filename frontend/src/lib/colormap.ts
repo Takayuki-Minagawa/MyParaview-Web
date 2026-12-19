@@ -232,12 +232,19 @@ export function registeredCustomColorMaps(): Array<{
   return Array.from(CUSTOM_LABELS, ([id, label]) => ({ id, label }));
 }
 
-export function colorMapStops(name: ColorMapName): ColorStop[] {
-  return registeredStops(name).map((stop) => ({ ...stop, rgb: [...stop.rgb] as RGB }));
+export function colorMapStops(name: ColorMapName, inverted = false): ColorStop[] {
+  const stops = registeredStops(name);
+  if (!inverted) {
+    return stops.map((stop) => ({ position: stop.position, rgb: [...stop.rgb] as RGB }));
+  }
+  return [...stops].reverse().map((stop) => ({
+    position: 1 - stop.position,
+    rgb: [...stop.rgb] as RGB,
+  }));
 }
 
-export function colorMapCssGradient(name: ColorMapName): string {
-  const stops = registeredStops(name).map(({ position, rgb }) => {
+export function colorMapCssGradient(name: ColorMapName, inverted = false): string {
+  const stops = colorMapStops(name, inverted).map(({ position, rgb }) => {
     const channel = rgb.map((value) => Math.round(value * 255)).join(", ");
     return `rgb(${channel}) ${Math.round(position * 100)}%`;
   });
@@ -245,8 +252,9 @@ export function colorMapCssGradient(name: ColorMapName): string {
 }
 
 /** Sample any registered colormap using piecewise-linear interpolation. */
-export function sampleColorMap(name: ColorMapName, t: number): RGB {
-  const x = Math.max(0, Math.min(1, t));
+export function sampleColorMap(name: ColorMapName, t: number, inverted = false): RGB {
+  const clamped = Math.max(0, Math.min(1, t));
+  const x = inverted ? 1 - clamped : clamped;
   const stops = registeredStops(name);
   const rightIndex = stops.findIndex((stop) => stop.position >= x);
   if (rightIndex <= 0) return [...stops[0].rgb] as RGB;

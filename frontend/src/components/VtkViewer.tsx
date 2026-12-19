@@ -22,7 +22,13 @@ import type {
   VtkRenderer,
 } from "../lib/viewer/vtkTypes";
 import { SLICE_MODE } from "../lib/viewer/vtkTypes";
-import { applyGeometryColor, applyImageColor, arrayRange } from "../lib/viewer/color";
+import {
+  applyGeometryColor,
+  applyImageColor,
+  arrayRange,
+  scalarComponentLabel,
+  selectedDataArray,
+} from "../lib/viewer/color";
 import {
   applyCameraPreset,
   applyRepresentation,
@@ -104,6 +110,8 @@ export interface VtkViewerProps {
   colorRange: [number, number] | null;
   opacity: number;
   colorMap: ColorMapName;
+  colorMapInverted?: boolean;
+  logScale?: boolean;
   legendVisible: boolean;
   axesVisible: boolean;
   tableCoordinates: TableCoordinates | null;
@@ -129,6 +137,7 @@ export interface VtkViewerProps {
 export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function VtkViewer(props, ref) {
   const {
     datasetId, url, datasetType, emptyMessage, representation, displayStyle, colorBy, colorRange, opacity, colorMap,
+    colorMapInverted = false, logScale = false,
     legendVisible, axesVisible, tableCoordinates, imageMode, sliceAxis, sliceIndex,
     volumeOpacityPoints,
     onColorRangeResolved, onLoadStateChange, onSceneSummary, cameraState, onCameraChange,
@@ -169,6 +178,7 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
   });
   const [planeDraftInvalid, setPlaneDraftInvalid] = useState(false);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
+  const [selectedArrayComponents, setSelectedArrayComponents] = useState(1);
 
   useEffect(() => retainColorMap(colorMap), [colorMap]);
 
@@ -204,11 +214,13 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
   const axesVisibleRef = useRef(axesVisible);
   axesVisibleRef.current = axesVisible;
   const displayRef = useRef<DisplaySettings>({
-    representation, displayStyle, colorBy, colorRange, opacity, colorMap, cameraState, legendVisible,
+    representation, displayStyle, colorBy, colorRange, opacity, colorMap,
+    colorMapInverted, logScale, cameraState, legendVisible,
     sliceAxis, sliceIndex, volumeOpacityPoints,
   });
   displayRef.current = {
-    representation, displayStyle, colorBy, colorRange, opacity, colorMap, cameraState, legendVisible,
+    representation, displayStyle, colorBy, colorRange, opacity, colorMap,
+    colorMapInverted, logScale, cameraState, legendVisible,
     sliceAxis, sliceIndex, volumeOpacityPoints,
   };
 
@@ -226,9 +238,15 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
       if (!scene) return;
       const capturedDatasetId = datasetIdRef.current;
       const settings = displayRef.current;
+      const array = selectedDataArray(scene.output, settings.colorBy);
+      const componentLabel = scalarComponentLabel(
+        settings.colorBy?.component,
+        array?.getNumberOfComponents?.() ?? 1,
+        messagesRef.current.properties.magnitude,
+      );
       scene.renderWindow.captureImages().forEach((promise) =>
         promise
-          .then((dataUrl) => createScreenshotBlob(dataUrl, settings))
+          .then((dataUrl) => createScreenshotBlob(dataUrl, { ...settings, componentLabel }))
           .then((blob) => {
             triggerBlobDownload(blob, "screenshot.png");
             screenshotCallbackRef.current?.(blob, capturedDatasetId);
@@ -272,6 +290,7 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
       setPlaneDefinition(null);
       setProbeResult(null);
       setMeasurementResult(null);
+      setSelectedArrayComponents(1);
       return;
     }
     let disposed = false;
@@ -358,10 +377,19 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
       if (!display.colorRange && display.colorBy && resolvedRange) {
         rangeCallbackRef.current?.(display.colorBy, resolvedRange);
       }
+      const array = selectedDataArray(scene.output, display.colorBy);
+      setSelectedArrayComponents(array?.getNumberOfComponents?.() ?? 1);
       let displayDiagnostic = scene.dataDiagnostic ?? "";
       if (scene.kind === "geometry") {
         applyRepresentation(scene, display.representation, display.displayStyle);
-        applyGeometryColor(scene, display.colorBy, resolvedRange, display.colorMap);
+        applyGeometryColor(
+          scene,
+          display.colorBy,
+          resolvedRange,
+          display.colorMap,
+          display.colorMapInverted,
+          display.logScale,
+        );
         scene.prop.getProperty().setOpacity(display.opacity);
         scene.renderer.addActor(scene.prop);
         if (isSurfaceDatasetType(datasetType)) {
@@ -420,7 +448,7 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
         const cellArrayCount = scene.output?.getCellData?.()?.getNumberOfArrays?.() ?? 0;
         const applied = applyImageColor(
           scene, display.colorBy, resolvedRange, display.colorMap, display.opacity,
-          display.volumeOpacityPoints,
+          display.volumeOpacityPoints, display.colorMapInverted, display.logScale,
         );
         if (!applied) {
           displayDiagnostic = pointArrayCount === 0 && cellArrayCount > 0
@@ -667,21 +695,26 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
 
   useEffect(() => {
     const scene = ctx.current;
-    if (!scene?.output) return;
+    if (!scene?.output) {
+      setSelectedArrayComponents(1);
+      return;
+    }
+    const array = selectedDataArray(scene.output, colorBy);
+    setSelectedArrayComponents(array?.getNumberOfComponents?.() ?? 1);
     const range = colorRange ?? (colorBy ? arrayRange(scene.output, colorBy) : null);
     if (!colorRange && colorBy && range) rangeCallbackRef.current?.(colorBy, range);
     if (scene.kind === "geometry") {
-      applyGeometryColor(scene, colorBy, range, colorMap);
+      applyGeometryColor(scene, colorBy, range, colorMap, colorMapInverted, logScale);
       scene.prop?.getProperty().setOpacity(Math.max(0, Math.min(1, opacity)));
     }
     else {
       const applied = applyImageColor(
-        scene, colorBy, range, colorMap, opacity, volumeOpacityPoints,
+        scene, colorBy, range, colorMap, opacity, volumeOpacityPoints, colorMapInverted, logScale,
       );
       if (applied) setStatus("");
     }
     scene.renderWindow.render();
-  }, [colorBy, colorRange, colorMap, opacity, volumeOpacityPoints]);
+  }, [colorBy, colorRange, colorMap, colorMapInverted, logScale, opacity, volumeOpacityPoints]);
 
   useEffect(() => {
     const scene = ctx.current;
@@ -743,6 +776,13 @@ export const VtkViewer = forwardRef<VtkViewerHandle, VtkViewerProps>(function Vt
         colorBy={colorBy}
         colorRange={colorRange}
         colorMap={colorMap}
+        colorMapInverted={colorMapInverted}
+        logScale={logScale}
+        componentLabel={scalarComponentLabel(
+          colorBy?.component,
+          selectedArrayComponents,
+          messages.properties.magnitude,
+        )}
         legendVisible={legendVisible}
       />
     </div>

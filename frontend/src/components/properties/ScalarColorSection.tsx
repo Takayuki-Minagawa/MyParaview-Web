@@ -13,6 +13,7 @@ import {
   subscribeCustomColorMapRegistry,
 } from "../../lib/colormap";
 import { importParaViewColorMapPreset } from "../../lib/paraviewPreset";
+import { canUseLogScale, scalarComponentLabel } from "../../lib/viewer/color";
 import { useMessages } from "../../i18n-context";
 
 interface Props {
@@ -25,6 +26,10 @@ interface Props {
   onCustomColorRange: (range: [number, number] | null) => void;
   colorMap: ColorMapName;
   onColorMap: (name: ColorMapName) => void;
+  colorMapInverted: boolean;
+  onColorMapInverted: (inverted: boolean) => void;
+  logScale: boolean;
+  onLogScale: (enabled: boolean) => void;
   legendVisible: boolean;
   onLegendVisible: (visible: boolean) => void;
 }
@@ -96,6 +101,10 @@ export const ScalarColorSection = memo(function ScalarColorSection({
   onCustomColorRange,
   colorMap,
   onColorMap,
+  colorMapInverted,
+  onColorMapInverted,
+  logScale,
+  onLogScale,
   legendVisible,
   onLegendVisible,
 }: Props) {
@@ -122,7 +131,22 @@ export const ScalarColorSection = memo(function ScalarColorSection({
         (dataset.dataset_type === "Table" && a.association === "table" && a.data_type === "numeric"),
   );
   const selectionValue = colorBy ? `${colorBy.association}:${colorBy.name}` : "";
+  const selectedArray = colorBy
+    ? colorArrays.find((a) => (
+      a.name === colorBy.name && (
+        a.association === colorBy.association ||
+        (dataset.dataset_type === "Table" && colorBy.association === "point" && a.association === "table")
+      )
+    )) ?? null
+    : null;
+  const numComponents = selectedArray?.num_components ?? 1;
+  const showComponentPicker = !isImageData && !!colorBy && numComponents > 1;
   const displayedRange = customColorRange ?? dataColorRange;
+  const activeRange =
+    customColorRange && customColorRange[0] < customColorRange[1]
+      ? customColorRange
+      : dataColorRange;
+  const logScaleFallback = logScale && !!activeRange && !canUseLogScale(activeRange);
 
   return (
     <>
@@ -159,6 +183,32 @@ export const ScalarColorSection = memo(function ScalarColorSection({
 
       {colorBy && (
         <div className="display-controls">
+          {showComponentPicker && (
+            <label>
+              {messages.properties.colorComponent}
+              <select
+                aria-label={messages.properties.colorComponent}
+                value={colorBy.component !== undefined && colorBy.component >= 0 && colorBy.component < numComponents
+                  ? String(colorBy.component)
+                  : "-1"}
+                onChange={(event) => {
+                  const value = Number(event.target.value);
+                  onColorBy({
+                    name: colorBy.name,
+                    association: colorBy.association,
+                    ...(value >= 0 ? { component: value } : {}),
+                  });
+                }}
+              >
+                <option value="-1">{messages.properties.magnitude}</option>
+                {Array.from({ length: numComponents }, (_, index) => (
+                  <option key={index} value={String(index)}>
+                    {scalarComponentLabel(index, numComponents, messages.properties.magnitude)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
             {messages.properties.colorMap}
             <select value={colorMap} onChange={(e) => onColorMap(e.target.value as ColorMapName)}>
@@ -172,6 +222,29 @@ export const ScalarColorSection = memo(function ScalarColorSection({
               ))}
             </select>
           </label>
+
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={colorMapInverted}
+              onChange={(e) => onColorMapInverted(e.target.checked)}
+            />
+            {messages.properties.invertColorMap}
+          </label>
+
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={logScale}
+              onChange={(e) => onLogScale(e.target.checked)}
+            />
+            {messages.properties.logScale}
+          </label>
+          {logScaleFallback && (
+            <p className="muted" role="status">
+              {messages.properties.logScaleRequiresPositive}
+            </p>
+          )}
 
           <label className="color-map-import">
             <span>{messages.properties.importColorMap}</span>

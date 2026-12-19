@@ -31,3 +31,37 @@ def test_invalid_style_rejected(field, value):
 def test_projection_requires_boolean():
     with pytest.raises(ValidationError):
         ViewState(**BASE, camera={**CAMERA, "parallel_projection": "false"})
+
+
+def test_color_map_controls_round_trip_and_legacy_defaults():
+    state = ViewState(
+        **BASE,
+        color_by={"name": "velocity", "association": "point", "component": 2},
+        color_map_inverted=True,
+        log_scale=True,
+    )
+    assert state.color_by is not None
+    assert state.color_by.component == 2
+    assert state.color_map_inverted is True
+    assert state.log_scale is True
+
+    legacy = ViewState(**BASE, color_by={"name": "temperature", "association": "point"})
+    assert legacy.color_by is not None
+    assert legacy.color_by.component is None
+    assert legacy.color_map_inverted is False
+    assert legacy.log_scale is False
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"color_by": {"name": "velocity", "association": "point", "component": -2}},
+        {"color_by": {"name": "velocity", "association": "point", "component": 32}},
+        {"color_by": {"name": "velocity", "association": "point", "component": True}},
+        {"color_map_inverted": "true"},
+        {"log_scale": 1},
+    ],
+)
+def test_invalid_color_map_controls_rejected(payload):
+    with pytest.raises(ValidationError):
+        ViewState(**BASE, **payload)

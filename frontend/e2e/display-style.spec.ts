@@ -61,3 +61,48 @@ test("display styling and projection render, undo, and survive saved pipeline re
   await page.getByRole("button", { name: "Reset camera", exact: true }).first().click();
   await page.screenshot({ path: "test-results/display-style.png", fullPage: true });
 });
+
+test("vector component coloring, invert colormap, and log scale render, undo, and restore", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.addInitScript(() => localStorage.setItem("pvweb-language", "en"));
+  await page.goto("/");
+  await page.getByPlaceholder("New project name").fill(`colormap-${Date.now()}`);
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByLabel("Upload a single file").setInputFiles(fixture);
+  await expect(page.locator(".dataset-select-button").filter({ hasText: "sample_surface.vtp" }).getByText("Ready"))
+    .toBeVisible({ timeout: 20_000 });
+  const canvas = page.locator(".viewer-canvas canvas");
+  await expect(canvas).toBeVisible();
+  await expect(page.getByText("Loading…", { exact: true })).toHaveCount(0);
+
+  await page.getByLabel("Data array for coloring").selectOption("point:velocity");
+  const componentSelect = page.getByLabel("Vector component");
+  await expect(componentSelect).toBeVisible();
+  const legend = page.getByRole("region", { name: "Color legend" });
+  await expect(legend).toContainText("point · velocity (Magnitude)");
+
+  await componentSelect.selectOption("0");
+  await expect(legend).toContainText("point · velocity (X)");
+
+  await page.getByLabel("Invert color map").check();
+  await page.getByLabel("Logarithmic scale").check();
+
+  // Save pipeline and verify serialized ViewState
+  await page.getByPlaceholder("View state name").fill("vector-log-view");
+  const savedResponse = page.waitForResponse((response) => response.url().endsWith("/pipelines") && response.request().method() === "POST");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const saved = await (await savedResponse).json();
+  const state = saved.nodes.find((node: { node_type: string }) => node.node_type === "representation").params.view_state;
+  expect(state.color_by).toEqual({ name: "velocity", association: "point", component: 0 });
+  expect(state.color_map_inverted).toBe(true);
+  expect(state.log_scale).toBe(true);
+
+  // Undo & restore
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByLabel("Logarithmic scale")).not.toBeChecked();
+  await page.getByRole("button", { name: /vector-log-view restore/ }).click();
+  await expect(page.getByLabel("Vector component")).toHaveValue("0");
+  await expect(page.getByLabel("Invert color map")).toBeChecked();
+  await expect(page.getByLabel("Logarithmic scale")).toBeChecked();
+  await expect(page.locator(".error-banner")).toHaveCount(0);
+});

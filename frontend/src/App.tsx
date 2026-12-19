@@ -22,6 +22,7 @@ import { detectBrowserCapabilities } from "./lib/capabilities";
 import { defaultImageScalar } from "./lib/imageData";
 import { viewerUrlFor } from "./lib/datasetUrl";
 import { isLocalDataset, isLocalDatasetId, type SceneSummary } from "./lib/localDataset";
+import { sameScalarSelection } from "./lib/viewer/color";
 import { triggerBlobDownload } from "./lib/download";
 import type { Language, ThemeMode } from "./i18n";
 import { MessagesProvider, useMessages } from "./i18n-context";
@@ -482,7 +483,11 @@ function AppBody({
             display.colorBy?.association === "point" &&
             a.association === "table")),
     );
-    return arr?.value_range ?? null;
+    if (!arr) return null;
+    // Metadata value_range stores vector magnitude; individual vector
+    // component ranges are resolved at runtime from the loaded vtk.js array.
+    if (arr.num_components > 1 && (display.colorBy.component ?? -1) >= 0) return null;
+    return arr.value_range ?? null;
   }, [selectedDataset, display.colorBy]);
 
   // CSV rows with invalid coordinates are omitted by the viewer, so its
@@ -574,10 +579,7 @@ function AppBody({
 
   const onColorRangeResolved = useCallback(
     (selection: ScalarSelection, range: [number, number]) => {
-      if (
-        display.colorBy?.name === selection.name &&
-        display.colorBy.association === selection.association
-      ) {
+      if (sameScalarSelection(display.colorBy, selection)) {
         display.setRuntimeColorRange(range);
       }
     },
@@ -702,12 +704,15 @@ function AppBody({
       representation: display.representation,
       color_by: display.colorBy,
       color_map: display.colorMap,
+      color_map_inverted: display.colorMapInverted,
+      log_scale: display.logScale,
     } : null,
     errors,
   }), [
     connection, serverCapabilities, browserCapabilities, language, theme, layout,
     selectedDataset, selectedIsLocal, display.timestepIndex, viewerLoadState,
-    display.representation, display.colorBy, display.colorMap, errors,
+    display.representation, display.colorBy, display.colorMap,
+    display.colorMapInverted, display.logScale, errors,
   ]);
 
   const resetLayoutAll = layout.resetAll;
@@ -841,6 +846,8 @@ function AppBody({
                   colorRange: activeColorRange,
                   opacity: display.opacity,
                   colorMap: display.colorMap,
+                  colorMapInverted: display.colorMapInverted,
+                  logScale: display.logScale,
                   legendVisible: display.legendVisible,
                   axesVisible: display.axesVisible,
                   tableCoordinates: display.tableCoordinates,

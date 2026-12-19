@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { useMessages } from "../../i18n-context";
 import { colorMapCssGradient } from "../../lib/colormap";
+import { canUseLogScale } from "../../lib/viewer/color";
 import type { ColorMapName, ScalarSelection } from "../../types";
 import type { ProbeResult } from "../../lib/viewer/probe";
 import type { MeasurementResult, MeasurementSettings } from "../../lib/viewer/measurementTool";
@@ -23,6 +24,9 @@ export interface ViewerOverlaysProps {
   colorBy: ScalarSelection | null;
   colorRange: [number, number] | null;
   colorMap: ColorMapName;
+  colorMapInverted?: boolean;
+  logScale?: boolean;
+  componentLabel?: string | null;
   legendVisible: boolean;
 }
 
@@ -44,6 +48,9 @@ export const ViewerOverlays = memo(function ViewerOverlays({
   colorBy,
   colorRange,
   colorMap,
+  colorMapInverted = false,
+  logScale = false,
+  componentLabel = null,
   legendVisible,
 }: ViewerOverlaysProps) {
   const messages = useMessages();
@@ -149,16 +156,27 @@ export const ViewerOverlays = memo(function ViewerOverlays({
         </div>
       )}
       {renderable && status && <div className="viewer-overlay">{status}</div>}
-      {renderable && colorBy && colorRange && legendVisible && (
-        <div className="color-legend" role="region" aria-label={messages.viewer.colorLegend}>
-          <strong>{colorBy.association} · {colorBy.name}</strong>
-          <div className="color-legend-gradient" style={{ background: colorMapCssGradient(colorMap) }} />
-          <div className="color-legend-values">
-            <span>{colorRange[0].toPrecision(5)}</span>
-            <span>{colorRange[1].toPrecision(5)}</span>
+      {renderable && colorBy && colorRange && legendVisible && (() => {
+        const effectiveLogScale = logScale && canUseLogScale(colorRange);
+        const componentSuffix = componentLabel ? ` (${componentLabel})` : "";
+        const scaleSuffix = effectiveLogScale ? " [log]" : "";
+        return (
+          <div className="color-legend" role="region" aria-label={messages.viewer.colorLegend}>
+            <strong>{colorBy.association} · {colorBy.name}{componentSuffix}{scaleSuffix}</strong>
+            <div
+              className="color-legend-gradient"
+              style={{ background: colorMapCssGradient(colorMap, colorMapInverted) }}
+            />
+            <div className="color-legend-values">
+              <span>{colorRange[0].toPrecision(5)}</span>
+              {effectiveLogScale && (
+                <span>{Math.sqrt(colorRange[0] * colorRange[1]).toPrecision(4)}</span>
+              )}
+              <span>{colorRange[1].toPrecision(5)}</span>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </>
   );
 });

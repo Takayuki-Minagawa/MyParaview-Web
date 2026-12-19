@@ -19,6 +19,7 @@ import {
   comparisonTableCoordinates,
   nextComparisonTimestep,
 } from "../lib/comparison";
+import { sameScalarSelection } from "../lib/viewer/color";
 import type { CameraState, Dataset, ScalarSelection } from "../types";
 import { VtkViewer, type VtkViewerHandle, type VtkViewerProps } from "./VtkViewer";
 
@@ -94,7 +95,7 @@ export const ComparisonViewport = forwardRef<VtkViewerHandle, Props>(
     const secondaryColorBy = comparisonScalarSelection(secondaryDataset, primary.colorBy);
     const secondaryMetadataRange = comparisonScalarRange(secondaryDataset, secondaryColorBy);
     const sameDataset = secondaryDataset?.id === primaryDataset?.id;
-    const secondaryColorRange = sameDataset && secondaryColorBy === primary.colorBy
+    const secondaryColorRange = sameDataset && sameScalarSelection(secondaryColorBy, primary.colorBy)
       ? primary.colorRange
       : secondaryMetadataRange ?? secondaryRuntimeRange;
     const secondaryCoordinates = comparisonTableCoordinates(
@@ -119,10 +120,7 @@ export const ComparisonViewport = forwardRef<VtkViewerHandle, Props>(
       selection: ScalarSelection,
       range: [number, number],
     ) => {
-      if (
-        secondaryColorBy?.name === selection.name &&
-        secondaryColorBy.association === selection.association
-      ) setSecondaryRuntimeRange(range);
+      if (sameScalarSelection(secondaryColorBy, selection)) setSecondaryRuntimeRange(range);
     }, [secondaryColorBy]);
 
     const toggleCameraSync = () => {
@@ -147,6 +145,8 @@ export const ComparisonViewport = forwardRef<VtkViewerHandle, Props>(
         colorRange={secondaryColorRange}
         opacity={primary.opacity}
         colorMap={primary.colorMap}
+        colorMapInverted={primary.colorMapInverted}
+        logScale={primary.logScale}
         legendVisible={primary.legendVisible}
         axesVisible={primary.axesVisible}
         tableCoordinates={secondaryCoordinates}

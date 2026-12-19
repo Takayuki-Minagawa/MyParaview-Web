@@ -42,7 +42,19 @@ export function comparisonScalarSelection(
   requested: ScalarSelection | null,
 ): ScalarSelection | null {
   if (!dataset) return null;
-  if (requested && matchingArray(dataset, requested)) return requested;
+  if (requested) {
+    const match = matchingArray(dataset, requested);
+    if (match) {
+      if (
+        requested.component !== undefined &&
+        requested.component >= 0 &&
+        requested.component >= match.num_components
+      ) {
+        return { name: requested.name, association: requested.association };
+      }
+      return requested;
+    }
+  }
   return comparisonDatasetType(dataset) === "ImageData"
     ? defaultImageScalar(dataset.arrays ?? [])
     : null;
@@ -53,7 +65,12 @@ export function comparisonScalarRange(
   selection: ScalarSelection | null,
 ): [number, number] | null {
   if (!dataset || !selection) return null;
-  return matchingArray(dataset, selection)?.value_range ?? null;
+  const match = matchingArray(dataset, selection);
+  if (!match) return null;
+  // Metadata value_range stores the vector magnitude range; resolve individual
+  // component ranges from the loaded vtk.js array instead.
+  if (match.num_components > 1 && (selection.component ?? -1) >= 0) return null;
+  return match.value_range ?? null;
 }
 
 export function comparisonTableCoordinates(

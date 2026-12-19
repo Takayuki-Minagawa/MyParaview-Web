@@ -214,4 +214,19 @@ describe("ParaView display state validation", () => {
     expect(parseViewState({ ...VALID, camera: { ...VALID.camera, parallel_scale: Infinity } })).toBeNull();
     expect(parseViewState({ ...VALID, opacity: NaN })).toBeNull();
   });
+
+  it("round trips vector component, invert colormap, and log scale while validating bounds", () => {
+    const rich = {
+      ...VALID,
+      color_by: { name: "velocity", association: "point" as const, component: 2 },
+      color_map_inverted: true,
+      log_scale: true,
+    };
+    expect(parseViewState(rich)).toEqual(rich);
+    expect(parseViewState({ ...VALID, color_by: { name: "v", association: "point", component: -2 } })).toBeNull();
+    expect(parseViewState({ ...VALID, color_by: { name: "v", association: "point", component: 1.5 } })).toBeNull();
+    expect(parseViewState({ ...VALID, color_by: { name: "", association: "point" } })).toBeNull();
+    expect(parseViewState({ ...VALID, color_map_inverted: "yes" })).toBeNull();
+    expect(parseViewState({ ...VALID, log_scale: 1 })).toBeNull();
+  });
 });

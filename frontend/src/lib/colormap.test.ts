@@ -52,10 +52,17 @@ describe("registered colormaps", () => {
     }
   });
 
-  it("builds a CSS legend gradient", () => {
+  it("builds a CSS legend gradient and supports inverted colormaps", () => {
     const gradient = colorMapCssGradient("cool-to-warm");
     expect(gradient).toContain("linear-gradient");
     expect(gradient).toContain("50%");
+
+    const invertedStops = colorMapStops("cool-to-warm", true);
+    expect(invertedStops[0].position).toBe(0);
+    expect(invertedStops[invertedStops.length - 1].position).toBe(1);
+    expect(invertedStops[0].rgb[0]).toBeGreaterThan(invertedStops[0].rgb[2]);
+    expect(sampleColorMap("cool-to-warm", 0, true)).toEqual(sampleColorMap("cool-to-warm", 1, false));
+    expect(colorMapCssGradient("cool-to-warm", true)).not.toBe(gradient);
   });
 });
 

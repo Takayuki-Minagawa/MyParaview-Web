@@ -136,6 +136,38 @@ def test_movie_defaults_keep_legacy_zip_and_strip_client_executable():
             {"filter": "decimate", "target_reduction": 1},
             "target_reduction must be greater than or equal to 0 and less than 1",
         ),
+        (
+            {"filter": "warp_by_vector", "scale_factor": 1.0},
+            "array is required",
+        ),
+        (
+            {"filter": "warp_by_vector", "array": None, "scale_factor": 1.0},
+            "array is required",
+        ),
+        (
+            {"filter": "warp_by_vector", "array": 123, "scale_factor": 1.0},
+            "array is required",
+        ),
+        (
+            {"filter": "contour", "array": None, "value": 1.0},
+            "array is required",
+        ),
+        (
+            {"filter": "warp_by_vector", "array": "velocity", "association": 123, "scale_factor": 1.0},
+            "association must be POINTS or CELLS",
+        ),
+        (
+            {"filter": "warp_by_vector", "array": "velocity", "association": "FIELD", "scale_factor": 1.0},
+            "association must be POINTS or CELLS",
+        ),
+        (
+            {"filter": "warp_by_vector", "array": "velocity", "scale_factor": True},
+            "scale_factor must be a finite number",
+        ),
+        (
+            {"filter": "warp_by_vector", "array": "velocity", "scale_factor": 1_000_001},
+            "scale_factor must be between",
+        ),
     ],
 )
 def test_invalid_new_filter_params_return_422(client, params, message):
@@ -161,6 +193,20 @@ def test_invalid_new_filter_params_return_422(client, params, message):
             {"filter": "DECIMATE", "target_reduction": 0.5},
             {"filter": "decimate", "target_reduction": 0.5},
         ),
+        (
+            {
+                "filter": "WARP_BY_VECTOR",
+                "array": "velocity",
+                "association": "points",
+                "scale_factor": 2,
+            },
+            {
+                "filter": "warp_by_vector",
+                "array": "velocity",
+                "association": "POINTS",
+                "scale_factor": 2.0,
+            },
+        ),
     ],
 )
 def test_new_filter_params_are_normalized(params, expected):
@@ -180,3 +226,82 @@ def test_client_job_kind_is_an_openapi_enum():
         "stats",
         "movie",
     ]
+
+
+def test_warp_by_vector_validates_vector_array_metadata(client, data_dir):
+    from conftest import wait_for_job
+
+    project = client.post("/projects", json={"name": "warp-validation"}).json()
+    with open(data_dir / "sample_surface.vtp", "rb") as source:
+        dataset = client.post(
+            f"/projects/{project['id']}/datasets",
+            files={"file": ("sample_surface.vtp", source, "application/xml")},
+        ).json()
+    ingest = client.post(f"/datasets/{dataset['id']}/ingest").json()
+    assert wait_for_job(client, ingest["id"])["status"] == "succeeded"
+
+    # Scalar array (1 component) is rejected for warp_by_vector.
+    bad_scalar = client.post(
+        "/jobs",
+        json={
+            "project_id": project["id"],
+            "kind": "filter",
+            "target_id": dataset["id"],
+            "params": {
+                "filter": "warp_by_vector",
+                "array": "temperature",
+                "association": "POINTS",
+                "scale_factor": 1.0,
+            },
+        },
+    )
+    assert bad_scalar.status_code == 422
+    assert "3-component vector array" in bad_scalar.text
+
+    # 3-component vector array (velocity) is accepted and creates a job.
+    good_vector = client.post(
+        "/jobs",
+        json={
+            "project_id": project["id"],
+            "kind": "filter",
+            "target_id": dataset["id"],
+            "params": {
+                "filter": "warp_by_vector",
+                "array": "velocity",
+                "association": "POINTS",
+                "scale_factor": 1.5,
+            },
+        },
+    )
+    assert good_vector.status_code == 202
+    assert good_vector.json()["params"]["filter"] == "warp_by_vector"
+
+    # Malformed num_components: None in stored metadata must not cause HTTP 500.
+    from app.db import SessionLocal
+    from app.models import Dataset
+
+    with SessionLocal() as db:
+        stored = db.get(Dataset, dataset["id"])
+        assert stored is not None
+        stored.arrays = [
+            {"name": "corrupt", "association": "point", "num_components": None},
+            {"name": "boolcomp", "association": "point", "num_components": True},
+        ]
+        db.add(stored)
+        db.commit()
+
+    malformed = client.post(
+        "/jobs",
+        json={
+            "project_id": project["id"],
+            "kind": "filter",
+            "target_id": dataset["id"],
+            "params": {
+                "filter": "warp_by_vector",
+                "array": "corrupt",
+                "association": "POINTS",
+                "scale_factor": 1.0,
+            },
+        },
+    )
+    assert malformed.status_code == 422

@@ -318,9 +318,11 @@ FilterName = Literal[
     "cell_to_point",
     "resample",
     "decimate",
+    "warp_by_vector",
 ]
 JobKind = Literal["convert", "filter", "export", "render", "stats", "movie"]
 MAX_RESAMPLE_SAMPLE_COUNT = 16_777_216
+MAX_WARP_SCALE_FACTOR = 1_000_000.0
 
 
 def _integer_value(value: Any, name: str) -> int:
@@ -352,10 +354,11 @@ def validate_filter_params(params: dict[str, Any]) -> dict[str, Any]:
         "cell_to_point",
         "resample",
         "decimate",
+        "warp_by_vector",
     }:
         raise ValueError(
             "filter must be slice, clip, contour, threshold, cell_to_point, "
-            "resample, or decimate"
+            "resample, decimate, or warp_by_vector"
         )
 
     if operation == "cell_to_point":
@@ -394,6 +397,29 @@ def validate_filter_params(params: dict[str, Any]) -> dict[str, Any]:
             "target_reduction": target_reduction,
         }
 
+    if operation == "warp_by_vector":
+        array_name = params.get("array")
+        if not isinstance(array_name, str) or not array_name.strip():
+            raise ValueError("array is required")
+        raw_association = params.get("association", "POINTS")
+        if not isinstance(raw_association, str):
+            raise ValueError("association must be POINTS or CELLS")
+        association = raw_association.upper()
+        if association not in {"POINTS", "CELLS"}:
+            raise ValueError("association must be POINTS or CELLS")
+        scale_factor = _finite_number(params, "scale_factor")
+        if abs(scale_factor) > MAX_WARP_SCALE_FACTOR:
+            raise ValueError(
+                f"scale_factor must be between -{MAX_WARP_SCALE_FACTOR:g} and {MAX_WARP_SCALE_FACTOR:g}"
+            )
+        return {
+            **params,
+            "filter": operation,
+            "array": array_name,
+            "association": association,
+            "scale_factor": scale_factor,
+        }
+
     if operation in {"slice", "clip"}:
         for name in ("origin", "normal"):
             vector = params.get(name)
@@ -414,9 +440,13 @@ def validate_filter_params(params: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("normal must be non-zero")
         return {**params, "filter": operation}
 
-    if not str(params.get("array", "")).strip():
+    array_name = params.get("array")
+    if not isinstance(array_name, str) or not array_name.strip():
         raise ValueError("array is required")
-    association = str(params.get("association", "POINTS")).upper()
+    raw_association = params.get("association", "POINTS")
+    if not isinstance(raw_association, str):
+        raise ValueError("association must be POINTS or CELLS")
+    association = raw_association.upper()
     if association not in {"POINTS", "CELLS"}:
         raise ValueError("association must be POINTS or CELLS")
     if operation == "contour":
@@ -426,7 +456,75 @@ def validate_filter_params(params: dict[str, Any]) -> dict[str, Any]:
         maximum = _finite_number(params, "maximum")
         if minimum > maximum:
             raise ValueError("minimum must be less than or equal to maximum")
-    return {**params, "filter": operation, "association": association}
+    return {**params, "filter": operation, "array": array_name, "association": association}
+
+
+def array_num_components(array: dict[str, Any]) -> Optional[int]:
+    """Return a positive integer component count, or None for malformed metadata."""
+    if "num_components" not in array:
+        return 1
+    raw = array.get("num_components")
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw <= 0:
+        return None
+    return raw
+
+
+def validate_filter_dataset_arrays(
+    params: dict[str, Any],
+    arrays: Optional[list[dict[str, Any]]],
+) -> None:
+    """Verify array-targeting filters match ingested dataset array metadata."""
+    operation = params.get("filter")
+    if operation in {"contour", "threshold"}:
+        required_components = 1
+        message = "filter array must match an ingested scalar array and association"
+    elif operation == "warp_by_vector":
+        required_components = 3
+        message = "warp_by_vector array must match an ingested 3-component vector array and association"
+    else:
+        return
+
+    expected_association = (
+        "cell" if params.get("association") == "CELLS" else "point"
+    )
+    selected_array = next(
+        (
+            array
+            for array in (arrays or [])
+            if isinstance(array, dict)
+            and array.get("name") == params.get("array")
+            and array.get("association") == expected_association
+            and array_num_components(array) == required_components
+        ),
+        None,
+    )
+    if selected_array is None:
+        raise ValueError(message)
+
+
+def validate_filter_chain_dataset_arrays(
+    filters: list[dict[str, Any]],
+    arrays: Optional[list[dict[str, Any]]],
+) -> None:
+    """Validate an ordered pipeline filter chain against ingested dataset arrays.
+
+    Accounts for ``cell_to_point`` and ``resample`` promoting existing cell
+    arrays into point arrays for downstream filters.
+    """
+    if arrays is None:
+        return
+    available: list[dict[str, Any]] = [
+        dict(array) for array in arrays if isinstance(array, dict)
+    ]
+    for step in filters:
+        validate_filter_dataset_arrays(step, available)
+        if step.get("filter") in {"cell_to_point", "resample"}:
+            promoted = [
+                {**array, "association": "point"}
+                for array in available
+                if array.get("association") == "cell"
+            ]
+            available.extend(promoted)
 
 
 def _integer_param(params: dict[str, Any], name: str, default: int) -> int:

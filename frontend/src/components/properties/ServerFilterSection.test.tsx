@@ -20,6 +20,7 @@ function dataset(overrides: Partial<Dataset> = {}): Dataset {
     bounds: [0, 2, 0, 4, 0, 6],
     arrays: [
       { name: "temperature", association: "point", num_components: 1, value_range: [0, 100] },
+      { name: "velocity", association: "point", num_components: 3, value_range: [0, 5] },
       { name: "stress", association: "cell", num_components: 1, value_range: [1, 5] },
     ],
     created_at: "2026-08-02T00:00:00Z",
@@ -50,7 +51,7 @@ async function selectFilter(user: ReturnType<typeof userEvent.setup>, name: stri
 }
 
 describe("ServerFilterSection", () => {
-  it("renders all seven canonical filters and keeps execution disabled without pvpython", () => {
+  it("renders all eight canonical filters and keeps execution disabled without pvpython", () => {
     renderSection(vi.fn(), { serverFilterAvailable: false });
 
     const select = screen.getByLabelText(messages.properties.filter) as HTMLSelectElement;
@@ -167,5 +168,110 @@ describe("ServerFilterSection", () => {
     expect((
       screen.getByRole("button", { name: messages.properties.runFilter }) as HTMLButtonElement
     ).disabled).toBe(true);
+  });
+
+  it("submits warp_by_vector with a 3-component vector array and validates scale factor", async () => {
+    const user = userEvent.setup();
+    const onRunFilter = renderSection();
+    await selectFilter(user, "warp_by_vector");
+
+    const scale = screen.getByLabelText(messages.properties.warpScaleFactor);
+    await user.clear(scale);
+    await user.type(scale, "2.5");
+    await user.click(screen.getByRole("button", { name: messages.properties.runFilter }));
+
+    expect(onRunFilter).toHaveBeenCalledWith({
+      filter: "warp_by_vector",
+      array: "velocity",
+      association: "POINTS",
+      scale_factor: 2.5,
+    });
+
+    await user.clear(scale);
+    await user.type(scale, "2000000");
+    expect(screen.getByRole("alert").textContent).toBe(messages.properties.warpScaleFactorError);
+    expect((
+      screen.getByRole("button", { name: messages.properties.runFilter }) as HTMLButtonElement
+    ).disabled).toBe(true);
+  });
+
+  it("disables warp_by_vector when no 3-component vector arrays exist", async () => {
+    const user = userEvent.setup();
+    renderSection(vi.fn(), {
+      dataset: dataset({
+        arrays: [{ name: "temperature", association: "point", num_components: 1, value_range: [0, 10] }],
+      }),
+    });
+    await selectFilter(user, "warp_by_vector");
+    expect(screen.getByText(messages.properties.noVectorArrays)).toBeTruthy();
+    expect((
+      screen.getByRole("button", { name: messages.properties.runFilter }) as HTMLButtonElement
+    ).disabled).toBe(true);
+  });
+
+  it("supports cell vectors with colons, negative scale, empty validation, and dataset switch reset", async () => {
+    const user = userEvent.setup();
+    const onRunFilter = vi.fn();
+    const first = dataset({
+      id: "d1",
+      arrays: [
+        { name: "velocity", association: "point", num_components: 3 },
+        { name: "flow:vel", association: "cell", num_components: 3 },
+      ],
+    });
+    const { rerender } = render(
+      <MessagesProvider language="en">
+        <ServerFilterSection
+          dataset={first}
+          sliceAxis="Z"
+          filterPending={false}
+          serverFilterAvailable={true}
+          onRunFilter={onRunFilter}
+        />
+      </MessagesProvider>,
+    );
+
+    await selectFilter(user, "warp_by_vector");
+    await user.selectOptions(screen.getByLabelText(messages.properties.array), "cell:flow:vel");
+    const scale = screen.getByLabelText(messages.properties.warpScaleFactor);
+    await user.clear(scale);
+    expect((
+      screen.getByRole("button", { name: messages.properties.runFilter }) as HTMLButtonElement
+    ).disabled).toBe(true);
+
+    await user.type(scale, "-0.25");
+    // Same dataset re-rendering with new arrays reference must preserve selected vector array.
+    rerender(
+      <MessagesProvider language="en">
+        <ServerFilterSection
+          dataset={{ ...first, arrays: [...(first.arrays ?? [])] }}
+          sliceAxis="Z"
+          filterPending={false}
+          serverFilterAvailable={true}
+          onRunFilter={onRunFilter}
+        />
+      </MessagesProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: messages.properties.runFilter }));
+    expect(onRunFilter).toHaveBeenCalledWith({
+      filter: "warp_by_vector",
+      array: "flow:vel",
+      association: "CELLS",
+      scale_factor: -0.25,
+    });
+
+    // Switching to a different dataset resets scale_factor back to "1".
+    rerender(
+      <MessagesProvider language="en">
+        <ServerFilterSection
+          dataset={dataset({ id: "d2" })}
+          sliceAxis="Z"
+          filterPending={false}
+          serverFilterAvailable={true}
+          onRunFilter={onRunFilter}
+        />
+      </MessagesProvider>,
+    );
+    expect((screen.getByLabelText(messages.properties.warpScaleFactor) as HTMLInputElement).value).toBe("1");
   });
 });

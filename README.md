@@ -29,19 +29,19 @@ GitHub Pagesでの初期公開と将来のDockerサーバー移行方針は
 
 ## 主な機能
 
-- VTP: surface / surface with edges / wireframe / points、point/cell scalar、5種の組み込みcolormap、ParaView JSON preset import、手動range、opacity、凡例
+- VTP: surface / surface with edges / wireframe / points、point/cell scalar・ベクトル成分選択（Magnitude / X / Y / Z）、5種の組み込みcolormap、ParaView JSON preset import、カラーマップ反転、対数スケール、手動range、opacity、凡例
 - VTU: ブラウザ内で外表面を抽出して直接描画（ascii / inline binary / raw appended、zlib対応。未対応形式はサーバVTP変換へ誘導）、point/cell scalar着色、表面のclient export
 - VTS/VTR: StructuredGrid / RectilinearGridの外表面をブラウザ内で抽出して直接描画（VTUと同じDataArray encoding範囲、未対応形式はサーバVTP変換へ誘導）
 - VTI: X/Y/Z slice とvolume rendering（2〜4点の不透明度transfer function編集）
 - CSV: X/Y/Z列選択による点群化（ブラウザ上限250,000点、無効行スキップ数を表示）
 - PVD: 参照ファイル込みbundle upload、時系列slider/playback（先頭/前/次/末尾、速度変更、ループ切替）、step単位download、完全bundle ZIP export
-- 対話ツール: VTP/VTU/VTS/VTRのクライアントclip/slice平面、point/cell scalar Probe、距離/角度計測、最大2,000本に制限したvector glyph
+- 対話ツール: VTP/VTU/VTS/VTRのクライアントclip/slice平面、point/cell scalar Probe、距離/角度計測、最大2,000本に制限したvector glyph、境界ボックス（Outline）表示、遅延ページング対応のデータインスペクタ（表形式ビュー・列ソート・ID移動・CSV出力）
 - 比較・管理: dataset名検索、タグの付与/絞り込み、datasetまたはtimestepの2画面比較、カメラ同期（WebGL contextは最大2）
 - 表示状態: Pipeline browser（保存・復元・リネーム・サーバ実行）、camera/representation/color/VTI/PVD状態の保存・復元、共有リンク、最大50履歴のundo/redo
-- 表示編集: 平行投影/透視投影、単色・エッジ色・点サイズ・線幅（保存/復元、Undo/Redo、比較ビュー対応）
+- 表示編集: 平行投影/透視投影、単色・エッジ色・点サイズ・線幅・境界ボックス・カラーマップ反転・対数スケール・ベクトル成分（保存/復元、Undo/Redo、比較ビュー対応）
 - UX: job center（フィルタ/ページングAPI、SSEストリーム）、cancel、進捗/ログ、panel折りたたみ、resize、orientation axesトグル、6方向標準view、背景色選択
 - Artifact: source/bundle export、VTP変換、統計JSON（ヒストグラム含む）とそのUI可視化（配列別ヒストグラム/件数/平均/範囲/標準偏差）、client screenshot/geometry export、Artifact→Dataset昇格、認証付きdownload
-- ジョブ・解析: 開発用local executorまたはRedis/RQ worker、7種のParaView filter、Pipelineフィルタ連鎖、PNG frame ZIP / MP4 / WebM animation export
+- ジョブ・解析: 開発用local executorまたはRedis/RQ worker、8種のParaView filter（Slice / Clip / Contour / Threshold / Cell Data to Point Data / Resample To Image / Decimation / Warp By Vector）、Pipelineフィルタ連鎖、PNG frame ZIP / MP4 / WebM animation export
 - 本番基盤: backend/frontend container、full-stack Compose、Alembic、PostgreSQL、S3/MinIO（presigned URL redirect対応）、OIDC Code+PKCE、Project RBAC（メンバー削除対応）、監査ログ（Web UIビューア + CSV export）
 - Server capability: pvpython reader/convert/filter/render/movie、trame broker session、期限付きWebSocket proxy とフロントのリモートビューア
 - R&D: WebGPU/WASM検出（描画は安定版vtk.js WebGL）、Python/Jupyter deep link、安全な操作提案（永続化・確認後適用・却下）
@@ -203,8 +203,8 @@ PVWEB_WORKER_TIMEOUT=900
 
 - CGNS / Exodus / EnSight / XDMF metadata reader
 - external/composite dataset → MergeBlocks → ExtractSurface → VTP
-- Slice / Clip / Contour / Threshold / Cell Data to Point Data / Resample To Image / Decimation → surface VTP Artifact
-- Contourのcell scalarはCell Data to Point Dataを挿入
+- Slice / Clip / Contour / Threshold / Cell Data to Point Data / Resample To Image / Decimation / Warp By Vector → surface VTP Artifact
+- Contourのcell scalarおよびWarp By Vectorのcell vectorはCell Data to Point Dataを挿入
 - render: サーバサイドscreenshot（PNG Artifact、サイズ/着色/timestep指定可）
 - movie: 全timestepのframe PNG ZIP、またはffmpegによるMP4（H.264）/ WebM（VP9）Artifact
 - Pipeline実行: `POST /pipelines/{id}/run`が保存済みフィルタ連鎖を順に適用しVTP Artifactを生成
@@ -244,7 +244,7 @@ client.open_view(project_id="...", dataset_id="...")
 
 ## 安全な操作アシスタント
 
-`POST /assist/proposals`はdataset metadataからSlice/Clip/Contour/Threshold/着色の
+`POST /assist/proposals`はdataset metadataからSlice/Clip/Contour/Threshold/Warp By Vector/着色の
 変更案を返すだけで、JobやArtifactを生成しません。UIはJSON差分を表示し、現在dataset・prompt・
 request世代の一致を再確認してから、利用者の明示操作で適用します。
 

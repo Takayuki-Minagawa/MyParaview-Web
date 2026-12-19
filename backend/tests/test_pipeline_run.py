@@ -82,6 +82,66 @@ def test_run_valid_slice_chain_fails_without_worker(client, data_dir):
     assert "PVWEB_PVPYTHON" in finished["log"]
 
 
+def test_run_validates_warp_by_vector_and_allows_cell_to_point_promotion(client, data_dir):
+    from app.db import SessionLocal
+    from app.models import Dataset
+
+    project_id = _project(client, "pipeline-run-warp-validate")
+    dataset = _upload(client, project_id, data_dir / "sample_surface.vtp")
+    ingest = client.post(f"/datasets/{dataset['id']}/ingest").json()
+    assert wait_for_job(client, ingest["id"])["status"] == "succeeded"
+
+    bad_pipeline = _pipeline(
+        client,
+        project_id,
+        [
+            {"node_type": "reader", "name": "read", "local_id": "r1",
+             "dataset_id": dataset["id"], "params": {}},
+            {"node_type": "filter", "name": "Warp", "local_id": "f1", "input_id": "r1",
+             "params": {
+                 "filter": "warp_by_vector",
+                 "array": "temperature",
+                 "association": "POINTS",
+                 "scale_factor": 1.0,
+             }},
+        ],
+    )
+    bad_response = client.post(f"/pipelines/{bad_pipeline['id']}/run")
+    assert bad_response.status_code == 422
+    assert "3-component vector array" in bad_response.text
+
+    # Adding a cell vector and promoting it via cell_to_point must be accepted.
+    with SessionLocal() as db:
+        stored = db.get(Dataset, dataset["id"])
+        assert stored is not None
+        stored.arrays = [
+            *(stored.arrays or []),
+            {"name": "cell_vel", "association": "cell", "num_components": 3},
+        ]
+        db.add(stored)
+        db.commit()
+
+    promoted_pipeline = _pipeline(
+        client,
+        project_id,
+        [
+            {"node_type": "reader", "name": "read", "local_id": "r1",
+             "dataset_id": dataset["id"], "params": {}},
+            {"node_type": "filter", "name": "C2P", "local_id": "f1", "input_id": "r1",
+             "params": {"filter": "cell_to_point"}},
+            {"node_type": "filter", "name": "Warp", "local_id": "f2", "input_id": "f1",
+             "params": {
+                 "filter": "warp_by_vector",
+                 "array": "cell_vel",
+                 "association": "POINTS",
+                 "scale_factor": 1.0,
+             }},
+        ],
+    )
+    good_response = client.post(f"/pipelines/{promoted_pipeline['id']}/run")
+    assert good_response.status_code == 202, good_response.text
+
+
 def test_run_executes_complete_filter_chain_in_one_worker_call(
     client, data_dir, monkeypatch
 ):

@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import {
   SERVER_FILTER_NAMES,
   type Dataset,
@@ -18,6 +18,7 @@ interface Props {
 }
 
 const MAX_RESAMPLE_SAMPLE_COUNT = 16_777_216;
+const MAX_WARP_SCALE_FACTOR = 1_000_000;
 
 export const ServerFilterSection = memo(function ServerFilterSection({
   dataset,
@@ -29,28 +30,55 @@ export const ServerFilterSection = memo(function ServerFilterSection({
   const messages = useMessages();
   const [serverFilter, setServerFilter] = useState<ServerFilterName>("contour");
   const [filterArray, setFilterArray] = useState("");
+  const [vectorArray, setVectorArray] = useState("");
   const [filterMinimum, setFilterMinimum] = useState("0");
   const [filterMaximum, setFilterMaximum] = useState("1");
   const [resampleDimensions, setResampleDimensions] = useState<[string, string, string]>(
     ["50", "50", "50"],
   );
   const [targetReduction, setTargetReduction] = useState("0.5");
+  const [warpScaleFactor, setWarpScaleFactor] = useState("1");
+
+  const previousDatasetIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    const scalar = (dataset.arrays ?? []).find(
+    const datasetChanged = previousDatasetIdRef.current !== dataset.id;
+    previousDatasetIdRef.current = dataset.id;
+
+    const scalars = (dataset.arrays ?? []).filter(
       (array) =>
         (array.association === "point" || array.association === "cell") &&
         array.num_components === 1,
     );
-    if (scalar) setFilterArray(`${scalar.association}:${scalar.name}`);
-    else setFilterArray("");
-    const range = scalar?.value_range;
-    if (range) {
-      setFilterMinimum(String(range[0]));
-      setFilterMaximum(String(range[1]));
-    } else {
-      setFilterMinimum("0");
-      setFilterMaximum("1");
+    const vectors = (dataset.arrays ?? []).filter(
+      (array) =>
+        (array.association === "point" || array.association === "cell") &&
+        array.num_components === 3,
+    );
+    const scalar = scalars[0];
+    const vector = vectors[0];
+    setFilterArray((current) => {
+      if (!datasetChanged && scalars.some((a) => `${a.association}:${a.name}` === current)) {
+        return current;
+      }
+      return scalar ? `${scalar.association}:${scalar.name}` : "";
+    });
+    setVectorArray((current) => {
+      if (!datasetChanged && vectors.some((a) => `${a.association}:${a.name}` === current)) {
+        return current;
+      }
+      return vector ? `${vector.association}:${vector.name}` : "";
+    });
+    if (datasetChanged) {
+      setWarpScaleFactor("1");
+      const range = scalar?.value_range;
+      if (range) {
+        setFilterMinimum(String(range[0]));
+        setFilterMaximum(String(range[1]));
+      } else {
+        setFilterMinimum("0");
+        setFilterMaximum("1");
+      }
     }
   }, [dataset.id, dataset.arrays]);
 
@@ -58,6 +86,11 @@ export const ServerFilterSection = memo(function ServerFilterSection({
     (array) =>
       (array.association === "point" || array.association === "cell") &&
       array.num_components === 1,
+  );
+  const vectorArrays = (dataset.arrays ?? []).filter(
+    (array) =>
+      (array.association === "point" || array.association === "cell") &&
+      array.num_components === 3,
   );
   const filterMinimumNumber = Number(filterMinimum);
   const filterMaximumNumber = Number(filterMaximum);
@@ -92,11 +125,18 @@ export const ServerFilterSection = memo(function ServerFilterSection({
     Number.isFinite(targetReductionNumber) &&
     targetReductionNumber >= 0 &&
     targetReductionNumber < 1;
+  const warpScaleNumber = Number(warpScaleFactor);
+  const warpScaleValid =
+    warpScaleFactor.trim() !== "" &&
+    Number.isFinite(warpScaleNumber) &&
+    Math.abs(warpScaleNumber) <= MAX_WARP_SCALE_FACTOR;
   const requiresArray = serverFilter === "contour" || serverFilter === "threshold";
+  const requiresVector = serverFilter === "warp_by_vector";
   const filterParamsValid =
     (requiresArray ? scalarValueValid : true) &&
     (serverFilter === "resample" ? dimensionsValid : true) &&
-    (serverFilter === "decimate" ? targetReductionValid : true);
+    (serverFilter === "decimate" ? targetReductionValid : true) &&
+    (requiresVector ? warpScaleValid : true);
 
   const runFilter = () => {
     if (serverFilter === "slice" || serverFilter === "clip") {
@@ -119,6 +159,19 @@ export const ServerFilterSection = memo(function ServerFilterSection({
     if (serverFilter === "decimate") {
       if (!targetReductionValid) return;
       onRunFilter({ filter: serverFilter, target_reduction: targetReductionNumber });
+      return;
+    }
+    if (serverFilter === "warp_by_vector") {
+      if (!warpScaleValid) return;
+      const [association, ...nameParts] = vectorArray.split(":");
+      const array = nameParts.join(":");
+      if (!array) return;
+      onRunFilter({
+        filter: serverFilter,
+        array,
+        association: association === "cell" ? "CELLS" : "POINTS",
+        scale_factor: warpScaleNumber,
+      });
       return;
     }
     const [association, ...nameParts] = filterArray.split(":");
@@ -214,7 +267,7 @@ export const ServerFilterSection = memo(function ServerFilterSection({
               </p>
             )}
           </>
-        ) : (
+        ) : serverFilter === "decimate" ? (
           <label>
             {messages.properties.targetReduction}
             <input
@@ -226,6 +279,41 @@ export const ServerFilterSection = memo(function ServerFilterSection({
               onChange={(event) => setTargetReduction(event.target.value)}
             />
           </label>
+        ) : (
+          <>
+            {vectorArrays.length === 0 ? (
+              <p className="muted">{messages.properties.noVectorArrays}</p>
+            ) : (
+              <label>
+                {messages.properties.array}
+                <select value={vectorArray} onChange={(event) => setVectorArray(event.target.value)}>
+                  {vectorArrays.map((array) => (
+                    <option key={`${array.association}:${array.name}`} value={`${array.association}:${array.name}`}>
+                      {messages.properties.associationNames[array.association]} · {array.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label>
+              {messages.properties.warpScaleFactor}
+              <input
+                type="number"
+                min={-MAX_WARP_SCALE_FACTOR}
+                max={MAX_WARP_SCALE_FACTOR}
+                step="any"
+                aria-invalid={!warpScaleValid}
+                aria-describedby={!warpScaleValid ? "warp-scale-error" : undefined}
+                value={warpScaleFactor}
+                onChange={(event) => setWarpScaleFactor(event.target.value)}
+              />
+            </label>
+            {!warpScaleValid && (
+              <p id="warp-scale-error" className="validation-error" role="alert">
+                {messages.properties.warpScaleFactorError}
+              </p>
+            )}
+          </>
         )}
         <button
           disabled={
@@ -234,6 +322,9 @@ export const ServerFilterSection = memo(function ServerFilterSection({
             (requiresArray && !filterArray) ||
             (requiresArray &&
               !serverArrays.some((array) => `${array.association}:${array.name}` === filterArray)) ||
+            (requiresVector && !vectorArray) ||
+            (requiresVector &&
+              !vectorArrays.some((array) => `${array.association}:${array.name}` === vectorArray)) ||
             !filterParamsValid
           }
           onClick={runFilter}
